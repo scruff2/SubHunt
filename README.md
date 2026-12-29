@@ -64,3 +64,7 @@ Battlegrounds are lists of shelves, trenches, mountains, caves and sandbars in `
 The sonar operator's voice is recorded with a free speech model; see [VOICE.md](VOICE.md).
 
 To host it at buracao.com/subhunt, see [DEPLOY.md](DEPLOY.md).
+
+## License
+
+[MIT](LICENSE). Three.js and ws, which the game uses, are MIT too.

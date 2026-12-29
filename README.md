@@ -29,4 +29,6 @@ browser can't reveal a hidden enemy.
 **Tuning:** how the submarine handles is in `HANDLING` (`shared/sim.js`); weapon and round settings are in `RULES` (`shared/sim.js`) and at the top of `server/room.js`.
 Battlegrounds are lists of shelves, trenches, mountains, caves and sandbars in `shared/maps.js`.
 
+The sonar operator's voice is recorded with a free speech model; see [VOICE.md](VOICE.md).
+
 To host it at buracao.com/subhunt, see [DEPLOY.md](DEPLOY.md).

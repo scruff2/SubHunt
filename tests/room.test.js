@@ -43,8 +43,13 @@ test('sonar: silent is unheard, half gives a bearing, flank a track; own speed d
 test('ping shows the enemy to you and you to the enemy', async () => {
   const d = duel(); await run(d.room, 4.2); faceOff(d, 170); d.b.sub.x += 0;
   d.room.handle(d.a, { t: 'ping' }); await run(d.room, 0.3);
-  assert.equal(d.events(0, 'echo').length, 1); assert.ok(d.last(0).c[0].x !== undefined); assert.ok(d.last(1).c[0].x !== undefined);
+  const [echo] = d.events(0, 'echo'), A = d.a.sub, B = d.b.sub; assert.equal(d.events(0, 'echo').length, 1); assert.ok(Math.abs(Math.sin(echo.b - Math.atan2(B.x - A.x, B.z - A.z))) < 0.05 && !echo.none, 'reports the bearing to the enemy'); assert.ok(d.last(0).c[0].x !== undefined); assert.ok(d.last(1).c[0].x !== undefined);
   d.room.handle(d.a, { t: 'ping' }); assert.equal(d.events(0, 'ping').length, 1, 'cooldown');
+});
+
+test('a ping that misses says so, and gives nothing else away', async () => {
+  const d = duel(); await run(d.room, 4.2); d.room.handle(d.a, { t: 'ping' }); await run(d.room, 0.3);
+  assert.ok(Math.hypot(d.a.sub.x - d.b.sub.x, d.a.sub.z - d.b.sub.z) > 620); assert.deepEqual(d.events(0, 'echo'), [{ t: 'ev', e: 'echo', none: true }]);
 });
 
 test('torpedoes hit, sink, and win the round; two rounds win the match', async () => {
@@ -139,7 +144,7 @@ test('practice: a still, harmless target near the bow, replaced after it is sunk
     const events = (e) => log.filter((m) => m.t === 'ev' && m.e === e).length, d = Math.hypot(q.sub.x - p.sub.x, q.sub.z - p.sub.z);
     assert.equal(room.phase, 'practice'); assert.ok(d >= 185 && d <= 305 && room.world.clear(p.sub, q.sub), `map ${map} seed ${seed}: ${d}`);
     const at = { ...q.sub }; await run(room, 5); assert.deepEqual([q.sub.x, q.sub.y, q.sub.z], [at.x, at.y, at.z]);
-    room.handle(p, { t: 'ping' }); assert.equal(events('echo'), 1);
+    room.handle(p, { t: 'ping' }); assert.equal(events('echo'), 1); assert.ok(!log.find((m) => m.e === 'echo').none);
     if (seed > 1) continue;
     for (let shot = 0; shot < 6 && q.hull > 0; shot++) { p.sub = newSub({ ...p.sub, yaw: Math.atan2(q.sub.x - p.sub.x, q.sub.z - p.sub.z) }); p.exposed = 0; q.exposed = 5; p.tubes = [0, 0]; await run(room, 0.7); room.handle(p, { t: 'fire' }); await run(room, 13); if (events('sunk')) break; }
     assert.equal(events('sunk'), 1, `map ${map}`); assert.ok(events('target') >= 1); assert.equal(p.hull, 100); await run(room, 8.5);

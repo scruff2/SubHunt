@@ -14,7 +14,7 @@ import { DT } from '../shared/sim.js';
 import { Room } from './room.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.mp3': 'audio/mpeg' };
 const PASSWORD = /^[\p{L}\p{N}]{4,10}$/u, MAX_PER_IP = 20, MAX_WRONG = 20;      // wrong passwords or codes from one address in ten minutes
 const MOUNTS = [
   ['/vendor/addons/', 'node_modules/three/examples/jsm'],

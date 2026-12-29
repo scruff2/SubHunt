@@ -240,13 +240,13 @@ export class Room {
     p.pingWait = RULES.pingCooldown; p.exposed = Math.max(p.exposed, 3.5); p.mineSight = 7;
     const q = this.foe(p), at = { x: r2(p.sub.x), y: r2(p.sub.y), z: r2(p.sub.z) };
     this.tell(p, { t: 'ev', e: 'ping', own: true, ...at });
-    if (!q) return;
+    if (!q) return this.tell(p, { t: 'ev', e: 'echo', none: true });
     this.tell(q, { t: 'ev', e: 'ping', own: false, ...at });
     const d = dist(q.sub, p.sub);
     if (d < (this.world.clear(p.sub, q.sub) ? 620 : 210) * (1 - 0.45 * this.world.cover(q.sub.x, q.sub.y, q.sub.z))) {
       q.exposed = Math.max(q.exposed, 4);
-      this.tell(p, { t: 'ev', e: 'echo', d: Math.round(d) });
-    }
+      this.tell(p, { t: 'ev', e: 'echo', d: Math.round(d), b: Math.round(Math.atan2(q.sub.x - p.sub.x, q.sub.z - p.sub.z) * 1000) / 1000 });
+    } else this.tell(p, { t: 'ev', e: 'echo', none: true });
   }
 
   /** Raises or lowers the radio mast. While it is up, the enemy has a bearing on it. */

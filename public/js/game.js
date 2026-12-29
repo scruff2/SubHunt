@@ -112,7 +112,7 @@ export class Game {
       return { d, mine: t.mine, pan: this.side(t.x, t.z), pitch: 1 - 0.09 * away };      // pitch drops as it passes, more than in life so you can hear it
     }).sort((a, b) => a.d - b.d).slice(0, 3);
     let near = 400; for (const h of w.coralHeads) near = Math.min(near, Math.hypot(h.x - s.x, h.y - s.y, h.z - s.z));
-    return { speed: this.live ? s.speed : 0, valve: this.live ? this.input().v : 0, contact: c && { q: c.q, pan: this.sideOf(c.b) }, torpedoes, reef: Math.max(0, 1 - near / 130) };
+    return { speed: this.live ? s.speed : 0, valve: this.live ? this.input().v : 0, contact: c && { q: c.q, pan: this.sideOf(c.b), turn: this.foe ? Math.max(0, Math.min(1, Math.abs(this.foe.speed) / 3 - 0.05)) : 1 }, torpedoes, reef: Math.max(0, 1 - near / 130) };
   }
 
   /** The latest radio report while it is still worth showing: { x, z, fade }. */

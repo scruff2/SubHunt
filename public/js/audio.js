@@ -1,6 +1,6 @@
-// All sound is synthesised, so there is nothing to download.
+// All sound is synthesised, except the sonar operator's voice (public/sound).
 // Small speakers play almost nothing below 250 Hz, so every deep sound here also has a part above that.
-const LEVELS = { full: 0.9, low: 0.35, off: 0 }, rnd = (a, b) => a + Math.random() * (b - a), clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+const VOICE = 0.48, LEVELS = { full: 0.9, low: 0.35, off: 0 }, rnd = (a, b) => a + Math.random() * (b - a), clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 
 export class Sound {
   constructor() { const v = localStorage.getItem('subhunt-sound'); this.volume = v in LEVELS ? v : localStorage.getItem('subhunt-muted') === '1' ? 'off' : 'full'; this.wait = 0; }
@@ -18,21 +18,22 @@ export class Sound {
     this.grit = node('Gain', { gain: 1 }); const shape = c.createWaveShaper(); shape.curve = Float32Array.from({ length: 1025 }, (_, i) => Math.tanh((i / 512 - 1) * 3)); this.grit.connect(shape).connect(node('BiquadFilter', { frequency: 1500 })).connect(node('Gain', { gain: 0.6 })).connect(this.out);
     this.noise = c.createBuffer(1, c.sampleRate * 2, c.sampleRate); const n = this.noise.getChannelData(0); for (let i = 0; i < n.length; i++) n[i] = Math.random() * 2 - 1;
 
-    // These run all the time; frame() sets how loud they are.
+    // These run all the time; frame() sets how loud they are, and they fade out by themselves if it stops being called.
+    this.bed = node('Gain', { gain: 1 }); this.bed.connect(this.out);
     this.sea = this.loop('lowpass', 480, 0.4, 0.07); this.flow = this.loop('bandpass', 650, 0.5); this.valve = this.loop('bandpass', 1400, 0.6);
     const swell = node('Oscillator', { frequency: 0.11 }); swell.connect(node('Gain', { gain: 0.02 })).connect(this.sea.g.gain); swell.start();
-    this.motor = node('Gain', { gain: 0 }); this.tract = node('BiquadFilter', { frequency: 500 }); this.motor.connect(this.tract).connect(this.out);
+    this.motor = node('Gain', { gain: 0 }); this.tract = node('BiquadFilter', { frequency: 500 }); this.motor.connect(this.tract).connect(this.bed);
     this.hum = [1, 1.503, 2.01, 6.02].map((k) => { const o = node('Oscillator', { frequency: 34 * k }); o.type = 'sawtooth'; o.connect(node('Gain', { gain: k > 5 ? 0.1 : 0.3 / k })).connect(this.motor); o.start(); return { o, k }; });
     this.screw = this.propeller(720); this.enemy = this.propeller(900);
     this.fish = [0, 1, 2].map(() => {   // torpedo motors
       const g = node('Gain', { gain: 0 }), pan = node('StereoPanner'), os = [1, 1.51, 2.98].map((k, i) => { const o = node('Oscillator', { frequency: 620 * k }); o.type = 'sawtooth'; o.connect(node('Gain', { gain: [0.4, 0.25, 0.12][i] })).connect(g); o.start(); return { o, k }; });
-      g.connect(node('BiquadFilter', { frequency: 2600 })).connect(pan).connect(this.out); return { g, pan, os };
+      g.connect(node('BiquadFilter', { frequency: 2600 })).connect(pan).connect(this.bed); return { g, pan, os };
     });
   }
 
   loop(type, frequency, Q, level = 0) {
     const s = this.ctx.createBufferSource(), f = this.node('BiquadFilter', { frequency, Q }), g = this.node('Gain', { gain: level }), pan = this.node('StereoPanner');
-    f.type = type; s.buffer = this.noise; s.loop = true; s.connect(f).connect(g).connect(pan).connect(this.out); s.start(0, Math.random()); return { f, g, pan };
+    f.type = type; s.buffer = this.noise; s.loop = true; s.connect(f).connect(g).connect(pan).connect(this.bed); s.start(0, Math.random()); return { f, g, pan };
   }
   /** Blades beating the water: noise that swells and fades as each one passes. */
   propeller(freq) {
@@ -47,13 +48,15 @@ export class Sound {
   /** Sets every continuous sound from what is happening now; pass null when no match is on. */
   frame(s, dt) {
     if (!this.ctx || (this.wait -= dt) > 0) return; this.wait = 0.05;
-    const t = this.ctx.currentTime, set = (p, x, ease = 0.2) => p.setTargetAtTime(x, t, ease), v = s ? clamp(Math.abs(s.speed) / 15.4, 0, 1) : 0;
-    set(this.motor.gain, s ? 0.15 + v * 0.2 : 0); set(this.tract.frequency, 620 + v * 1000); for (const h of this.hum) set(h.o.frequency, (32 + v * 44) * h.k);
-    set(this.screw.g.gain, s ? 0.03 + v * 0.42 : 0); set(this.screw.beat.frequency, 0.8 + v * 6.5); set(this.flow.g.gain, v * v * 0.3); set(this.flow.f.frequency, 450 + v * 700);
+    const t = this.ctx.currentTime, set = (p, x, ease = 0.2) => p.setTargetAtTime(x, t, ease), v = s ? clamp(Math.abs(s.speed) / 15.4, 0, 1) : 0, turn = s ? clamp(Math.abs(s.speed) / 3 - 0.05, 0, 1) : 0;
+    // A hidden or covered window stops drawing, sometimes without telling the page. Without this the last sounds would play on for ever.
+    const bed = this.bed.gain; bed.cancelScheduledValues(t); bed.setTargetAtTime(1, t, 0.1); bed.setTargetAtTime(0, t + 0.8, 0.25);
+    set(this.motor.gain, s ? 0.035 + turn * 0.115 + v * 0.2 : 0); set(this.tract.frequency, 620 + v * 1000); for (const h of this.hum) set(h.o.frequency, (32 + v * 44) * h.k);
+    set(this.screw.g.gain, turn * (0.03 + v * 0.42)); set(this.screw.beat.frequency, 0.8 + v * 6.5); set(this.flow.g.gain, v * v * 0.3); set(this.flow.f.frequency, 450 + v * 700);
     // Tanks: air hisses when she blows them to rise, water rumbles in when she floods them to dive.
     set(this.valve.g.gain, !s?.valve ? 0 : s.valve > 0 ? 0.03 : 0.06, s?.valve ? 0.25 : 0.4); if (s?.valve) set(this.valve.f.frequency, s.valve > 0 ? 2300 : 750);
     // Below 1 she was found by ping, not by ear.
-    const c = s?.contact?.q >= 1 ? s.contact : null; set(this.enemy.g.gain, c ? clamp((c.q - 0.75) * 0.34, 0.13, 0.75) : 0, 0.4); if (c) { set(this.enemy.pan.pan, c.pan); set(this.enemy.beat.frequency, 2.6 + c.q); }
+    const c = s?.contact?.q >= 1 ? s.contact : null; set(this.enemy.g.gain, c ? clamp((c.q - 0.75) * 0.34, 0.13, 0.75) * c.turn : 0, 0.4); if (c) { set(this.enemy.pan.pan, c.pan); set(this.enemy.beat.frequency, 2.6 + c.q); }
     this.fish.forEach((f, i) => { const q = s?.torpedoes[i]; set(f.g.gain, q ? 0.42 * Math.exp(-q.d / 130) * (q.mine ? 0.7 : 1.3) : 0, 0.08); if (q) { set(f.pan.pan, q.pan, 0.08); for (const o of f.os) set(o.o.frequency, 620 * o.k * q.pitch, 0.08); } });
     if (!s) return;
     // Snapping shrimp crackle around coral, and now and then something large calls far off.
@@ -83,6 +86,26 @@ export class Sound {
 
   ping(own, pan = 0) { this.tone(own ? 1180 : 930, own ? 1150 : 900, own ? 1.1 : 1.5, own ? 0.2 : 0.26, { echo: 1.4, pan }); }
   echoBack(pan = 0) { this.tone(1160, 1140, 0.5, 0.16, { echo: 1.2, delay: 0.35, pan }); }
+  /** One recorded phrase, fetched the first time it is needed. */
+  clip(name) {
+    this.clips ??= new Map();
+    if (!this.clips.has(name)) this.clips.set(name, fetch(`sound/${name}.mp3`).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(r.status))).then((b) => this.ctx.decodeAudioData(b)).catch(() => { this.clips.delete(name); return null; }));
+    return this.clips.get(name);
+  }
+  /** The sonar operator on the intercom: a narrow, slightly overdriven voice between two clicks. A new report cuts off the last. */
+  async report(names) {
+    this.hush(); if (!this.ctx || this.volume === 'off') return;
+    const c = this.ctx, mine = (this.voice = {}), earliest = c.currentTime + 0.95, clips = await Promise.all(names.map((n) => this.clip(n)));
+    if (this.voice !== mine || clips.includes(null) || c.currentTime > earliest + 3) return;      // too late to be of use
+    const node = this.node, line = (mine.line = node('Gain', { gain: 1 })), start = Math.max(earliest, c.currentTime + 0.05); let at = start + 0.14;
+    const drive = c.createWaveShaper(); drive.curve = Float32Array.from({ length: 1025 }, (_, i) => Math.tanh((i / 512 - 1) * 2.4) * 0.8);
+    const low = node('BiquadFilter', { frequency: 420, Q: 0.8 }), high = node('BiquadFilter', { frequency: 2900, Q: 0.9 }), body = node('BiquadFilter', { frequency: 1500, Q: 0.8, gain: 5 }); low.type = 'highpass'; high.type = 'lowpass'; body.type = 'peaking';
+    line.connect(low).connect(drive).connect(body).connect(high); this.join(high.connect(node('Gain', { gain: VOICE })), 0, 0.12);
+    mine.sources = clips.map((b) => { const s = c.createBufferSource(); s.buffer = b; s.connect(line); s.start(at); at += b.duration + 0.16; return s; });
+    const hiss = c.createBufferSource(), level = node('Gain', { gain: 0.02 }); hiss.buffer = this.noise; hiss.loop = true; hiss.connect(level).connect(line); hiss.start(start); hiss.stop(at); mine.sources.push(hiss);
+    for (const t of [start, at - 0.03]) this.burst(2300, 1500, 0.035, 0.2, { type: 'bandpass', q: 1.2, echo: 0.1, delay: t - c.currentTime });
+  }
+  hush() { const v = this.voice; this.voice = null; if (v?.line) { v.line.gain.setTargetAtTime(0, this.ctx.currentTime, 0.02); for (const s of v.sources) s.stop(this.ctx.currentTime + 0.15); } }
   launch() { this.clunk(0.4); this.burst(2600, 350, 0.9, 0.6, { delay: 0.05 }); this.tone(150, 60, 0.5, 0.4, { grit: true, delay: 0.05 }); this.gurgle(22, 1.3, 0.09, { delay: 0.2 }); }
   /** Far blasts lose their crack and arrive later, as they do in water. */
   boom(distance, pan = 0) {

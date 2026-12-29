@@ -67,6 +67,44 @@ function cards(w, h, count, segs = 1, repeat = 1) {
   return mergeGeometries(out);
 }
 
+/**
+ * Giant kelp: a few long stems from one foot, each hung with ruffled blades on gas bulbs. The current runs
+ * towards +x, so plants must keep nearly the same heading. In the uv, x below 0.8 is blade and y runs to its tip.
+ */
+function giantKelp(rand, tall, level = 0) {      // 0 is full detail, 1 for some way off, 2 for far away
+  const far = level === 2, mid = level === 1;
+  const P = [], T = [], I = [], V = (x, y, z) => new THREE.Vector3(x, y, z), up = V(0, 1, 0), add = (p, u, v) => (P.push(p.x, p.y, p.z), T.push(u, v), P.length / 3 - 1);
+  for (let s = 0; s < 3; s++) {
+    const a = (s / 3) * 6.28 + rand(), top = tall * (s ? 0.68 + rand() * 0.27 : 1), ph = rand() * 6.28, lean = 0.1 + rand() * 0.09;
+    const at = (y) => { const k = Math.min(1, y / 5); return V(Math.cos(a) * (0.12 + 0.5 * k) + lean * y + 0.004 * y * y + 0.34 * k * Math.sin(y * 0.55 + ph) + 0.1 * k * Math.sin(y * 1.4 + ph * 3), y, Math.sin(a) * (0.12 + 0.75 * k) + 0.42 * k * Math.sin(y * 0.4 + ph * 2) + 0.1 * k * Math.sin(y * 1.2 + ph)); };
+    const rows = Math.ceil(top / [0.8, 1.6, 2.6][level]), sides = level ? 3 : 5; let last = null;
+    for (let i = 0; i <= rows; i++) {
+      const p = at(-0.3 + (top + 0.3) * i / rows), r = (far ? 0.075 : 0.042) * (1 - 0.6 * i / rows), ring = []; for (let k = 0; k < sides; k++) ring.push(add(V(p.x + Math.cos(k / sides * 6.283) * r, p.y, p.z + Math.sin(k / sides * 6.283) * r), 0.9, 0.6 * i / rows));
+      if (last) for (let k = 0; k < sides; k++) { const n = (k + 1) % sides; I.push(last[k], ring[k], last[n], last[n], ring[k], ring[n]); } last = ring;
+    }
+    let turn = rand() * 6.28;
+    for (let y = 0.7 + rand() * 0.6; y < top; y += (far ? 0.8 : 0.5) * (0.7 + rand() * 0.6) * (y > top - 2.5 ? 0.45 : 1)) {
+      turn += 2.4 + (rand() - 0.5) * 0.7; const young = Math.min(1, 0.35 + (top - y) / 3.5), old = Math.min(1, 0.55 + y / 5), root = at(y);
+      const long = (1.1 + rand() * 1) * young * old * (far ? 1.2 : 1), wide = (0.095 + rand() * 0.05) * (0.6 + 0.4 * young) * (far ? 2.7 : mid ? 1.15 : 1);
+      const out = V(Math.cos(turn), 0.55, Math.sin(turn)).normalize(), drift = V(1, -0.42 + rand() * 0.6, (rand() - 0.5) * 0.9).normalize(), p = root.clone().addScaledVector(out, 0.05), d = out.clone();
+      if (!level) {     // the bulb that floats the blade
+        const c = p.clone().addScaledVector(out, 0.1), e1 = V(0, 0, 0).crossVectors(out, up).normalize(), e2 = V(0, 0, 0).crossVectors(e1, out), b = add(p, 0.9, 0.9), ring = []; p.addScaledVector(out, 0.21); const t = add(p, 0.9, 0.95);
+        for (let k = 0; k < 4; k++) ring.push(add(c.clone().addScaledVector(e1, Math.cos(k * 1.571) * 0.045).addScaledVector(e2, Math.sin(k * 1.571) * 0.045), 0.9, 0.93)); for (let k = 0; k < 4; k++) { const n = (k + 1) % 4; I.push(b, ring[k], ring[n], t, ring[n], ring[k]); }
+      }
+      const N = [10, 4, 2][level], roll = rand() * 6.28, twist = (rand() - 0.5) * 2.2, wave = 9 + rand() * 6, off = rand() * 6.28, side = V(0, 0, 0), face = V(0, 0, 0); let prev = null;
+      for (let i = 0; i <= N; i++) {
+        const u = i / N; if (i) { d.lerp(drift, [0.2, 0.42, 0.62][level]).normalize(); p.addScaledVector(d, long / N); }
+        side.crossVectors(d, V(Math.cos(roll + twist * u) * 0.5, 1, Math.sin(roll + twist * u) * 0.5)).normalize(); face.crossVectors(side, d);
+        const w = wide * Math.min(1, (u * 4.5 + 0.12) ** 0.7) * (1 - u ** 2.6) ** 0.8 + 0.004, ruffle = level ? 0 : w * 0.5 * Math.min(1, u * 3), row = [];
+        for (const e of level ? [-1, 1] : [-1, 0, 1]) row.push(add(p.clone().addScaledVector(side, e * w).addScaledVector(face, e ? ruffle * Math.sin(u * wave + off + e * 1.3) : 0), 0.4 + e * 0.37, u));
+        if (prev) for (let k = 0; k + 1 < row.length; k++) I.push(prev[k], prev[k + 1], row[k], prev[k + 1], row[k + 1], row[k]); prev = row;
+      }
+    }
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(T, 2)); g.setIndex(I); g.computeVertexNormals(); return g;
+}
+const KELP = [8, 13, 19];      // heights in metres
+
 function fishGeometry() {
   const secs = [[0.5, 0.01, 0.02], [0.42, 0.045, 0.08], [0.25, 0.075, 0.15], [0.02, 0.075, 0.165], [-0.2, 0.05, 0.11], [-0.36, 0.02, 0.045], [-0.42, 0.012, 0.05]], p = [], idx = [], N = 8;
   for (const [z, w, h] of secs) for (let i = 0; i < N; i++) { const a = (i / N) * 6.283; p.push(Math.sin(a) * w, Math.cos(a) * h, z); }
@@ -78,6 +116,11 @@ function fishGeometry() {
 
 const SWAY = (k) => `{ float ph = instanceMatrix[3].x * .21 + instanceMatrix[3].z * .17; float b = position.y * position.y * ${k}; transformed.x += b * (sin(uTime * .9 + ph + position.y * .5) + .4 * sin(uTime * 1.7 + ph * 2.)); transformed.z += b * .7 * cos(uTime * .7 + ph * 1.3 + position.y * .4); }`;
 
+// The whole plant leans with the swell, a wave running up it, while each blade flutters towards its tip.
+const SWELL = `{ float ph = instanceMatrix[3].x * .06 + instanceMatrix[3].z * .045, h = max(position.y, 0.), b = .042 * pow(h, 1.25), tip = uv.x < .8 ? uv.y : 0.;
+  transformed.x += b * (sin(uTime * .55 + ph - h * .12) + .35 * sin(uTime * 1.13 + ph * 2.3 - h * .2)); transformed.z += b * .5 * cos(uTime * .43 + ph * 1.4 - h * .1);
+  float f = uTime * 1.5 + position.y * 1.9 + position.z * 2.7 + ph * 5. - tip * 2.6; transformed += tip * vec3(.05 * sin(f * .7), .15 * sin(f), .17 * cos(f * .83)); }`;
+
 export class Life {
   constructor(tex, cut) {
     const rand = rng(99), std = (o) => new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0, ...o });
@@ -88,6 +131,11 @@ export class Life {
       emit: 'totalEmissiveRadiance += pingGlow(vWPos) * .6;',
     });
     const coral = underwater(std(), skin('.42')), plates = underwater(std(), skin('.42', 'float rr = length(vOPos.xz) + .06 * ch; diffuseColor.rgb *= .86 + .14 * sin(rr * 30. + c2h * 9.); diffuseColor.rgb *= vOPos.y > .3 && wN0.y > 0. ? mix(.8, 1.75, smoothstep(.7, 1.3, rr)) : .4;')), leaf = (map, sway) => underwater(std({ map, alphaTest: 0.42, side: THREE.DoubleSide }), { vertex: SWAY(sway), albedo: 'occlusion = clamp(.4 + vOPos.y * .3, .4, 1.); if (distance(vWPos, cameraPosition) < 5. + 11. * fract(52.98 * fract(dot(gl_FragCoord.xy, vec2(.0671, .00584))))) discard;', emit: 'totalEmissiveRadiance += pingGlow(vWPos) * .4 + diffuseColor.rgb * (sunlight(vWPos) * 1.1 + ambientLight(vWPos, vec3(0., 1., 0.)) * .5);' });
+    const kelp = underwater(std({ map: cut.kelp, roughness: 0.5, side: THREE.DoubleSide }), {
+      vertex: SWELL, albedo: 'occlusion = clamp(.4 + vOPos.y * .09, .4, 1.); if (distance(vWPos, cameraPosition) < 2.5 + 5. * fract(52.98 * fract(dot(gl_FragCoord.xy, vec2(.0671, .00584))))) discard;',
+      // Blades are thin, so light from above glows through them, golden when seen from below.
+      emit: 'float through = .35 + .9 * max(0., normalize(vWPos - cameraPosition).y); totalEmissiveRadiance += pingGlow(vWPos) * .4 + diffuseColor.rgb * vec3(1.1, 1., .55) * (sunlight(vWPos) * 1.5 * through + ambientLight(vWPos, vec3(0., 1., 0.)) * .45);',
+    });
     const rock = underwater(std(), {
       uniforms: { rockA: { value: tex.rock.a }, rockB: { value: tex.rock.b } }, head: 'uniform sampler2D rockA, rockB;',
       albedo: 'vec3 cw = pow(abs(wN0), vec3(4.)); cw /= cw.x + cw.y + cw.z; vec3 cp = vWPos / 9.; vec4 rr = texture2D(rockA, cp.zy) * cw.x + texture2D(rockA, cp.xz) * cw.y + texture2D(rockA, cp.xy) * cw.z; diffuseColor.rgb = rr.rgb * (.6 + rr.a); occlusion = clamp(.55 + wN0.y * .6, .3, 1.);',
@@ -102,7 +150,7 @@ export class Life {
       tube: { g: tubes(rng(4)), far: tubes(rng(4), true), m: coral, range: 170, colors: [0xf0c060, 0xc8a0c0, 0xf09860, 0xd0d070] },
       fan: { g: cards(2.4, 2.4, 1, 5), m: leaf(cut.fan, '.02'), range: 170, colors: [0xe08a9a, 0xf0a050, 0xe8c860, 0xd8b0c8] },
       grass: { g: cards(1.5, 0.8, 4, 3), m: leaf(cut.grass, '.12'), range: 120, colors: [0xf0e0b0, 0xe0d8a0, 0xf0d090] },
-      kelp: { g: cards(0.75, 6, 2, 12, 2.4), m: leaf(cut.kelp, '.018'), range: 210, colors: [0xffffff, 0xe0d8a0] },
+      ...Object.fromEntries(KELP.map((h, i) => ['kelp' + i, { g: giantKelp(rng(20 + i), h), mid: giantKelp(rng(20 + i), h, 1), far: giantKelp(rng(20 + i), h, 2), m: kelp, range: 210, area: 16, close: 6, colors: [0xffffff, 0xf0e0b0, 0xd8c890] }])),
       rock: { g: lump(rng(6), 6, 0.42, 0.7), far: lump(rng(6), 3, 0.42, 0.7), m: rock, range: 230, colors: [0xffffff] },
       glow: { g: glowPolyps(rng(5)), far: glowPolyps(rng(5), true), m: glow, range: 170, colors: [0xffffff] },
     };
@@ -120,8 +168,8 @@ export class Life {
     this.clear(); this.group = new THREE.Group(); this.sets = [];
     const rand = rng(world.map.seed + 5), AREA = 60, bins = new Map(), up = new THREE.Vector3(0, 1, 0), n = [0, 0, 0], col = new THREE.Color();
     const put = (kind, x, y, z, scale, normal, lean = 0.6, sy = 1) => {
-      const key = kind + Math.floor(x / AREA) + ',' + Math.floor(z / AREA); if (!bins.has(key)) bins.set(key, { kind, items: [] });
-      const q = new THREE.Quaternion().setFromUnitVectors(up, new THREE.Vector3(normal[0] * lean, 1 + (normal[1] - 1) * lean, normal[2] * lean).normalize()).multiply(new THREE.Quaternion().setFromAxisAngle(up, rand() * 6.283));
+      const A = this.kinds[kind].area ?? AREA, key = kind + '|' + Math.floor(x / A) + ',' + Math.floor(z / A); if (!bins.has(key)) bins.set(key, { kind, items: [] });
+      const q = new THREE.Quaternion().setFromUnitVectors(up, new THREE.Vector3(normal[0] * lean, 1 + (normal[1] - 1) * lean, normal[2] * lean).normalize()).multiply(new THREE.Quaternion().setFromAxisAngle(up, kind.startsWith('kelp') ? rand() * 0.8 - 0.4 : rand() * 6.283));      // kelp all trails in one current
       const c = this.kinds[kind].colors; col.set(c[Math.floor(rand() * c.length)]).multiplyScalar(0.8 + rand() * 0.45);
       bins.get(key).items.push({ m: new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(scale, scale * sy * (0.85 + rand() * 0.3), scale)), c: col.clone() });
     };
@@ -137,7 +185,9 @@ export class Life {
         const s = { stag: 1.1 + rand() * 1.7, plate: 0.8 + rand() * 1.3, brain: 0.5 + rand() ** 2 * 2.1, tube: 0.9 + rand() * 1.3, fan: 0.8 + rand() * 1.4, grass: 0.9 + rand() * 0.9 }[k];
         put(k, x, y - 0.35 * (k === 'brain' ? s * 0.5 : 0.4), z, s, n, k === 'fan' || k === 'grass' ? 0.2 : 0.75);
       } else if (sand > 0.5) { if (roll < 0.05 && patch(x, z) > 0.55) put('grass', x, y - 0.2, z, 1 + rand(), n, 0.2); }
-      else if (y > -95 && y < -18 && n[1] > 0.72 && patch(x + 300, z) > 0.66 && roll < 0.75) put('kelp', x, y - 0.3, z, 1.2 + rand() * 0.8, n, 0.05, 1 + Math.min(1.8, (-12 - y) / 25));
+      else if (y > -62 && y < -13 && n[1] > 0.72 && patch(x + 300, z) > 0.64 && roll < 0.9) {      // too dark for kelp any deeper
+        const s = 0.8 + rand() * 0.35, fits = KELP.filter((h) => h * s * 1.15 < -y - 1.5).length; put('kelp' + Math.max(0, fits - 1 - (rand() < 0.35 ? 1 : 0)), x, y - 0.2, z, s, n, 0.05);
+      }
       else if (roll < 0.06) { const s = 0.7 + rand() ** 3 * 4.6; put('rock', x, y - s * 0.25, z, s, n, 0.5); }
     }
     // Glowing polyps light the way through caves.
@@ -154,7 +204,7 @@ export class Life {
     for (const { kind, items } of bins.values()) {
       const k = this.kinds[kind], mesh = new THREE.InstancedMesh(k.g, k.m, items.length);
       items.forEach((it, i) => { mesh.setMatrixAt(i, it.m); mesh.setColorAt(i, it.c); }); mesh.computeBoundingSphere(); mesh.boundingSphere.radius += 3;
-      this.group.add(mesh); this.sets.push({ mesh, near: k.g, far: k.far, range: k.range, centre: mesh.boundingSphere.center, r: mesh.boundingSphere.radius });
+      this.group.add(mesh); this.sets.push({ mesh, near: k.g, mid: k.mid, far: k.far, close: k.close ?? 32, range: k.range, centre: mesh.boundingSphere.center, r: mesh.boundingSphere.radius });
     }
     // Fish schools circle above the coral heads.
     const homes = world.coralHeads.filter((_, i) => i % 3 === 0).map((h) => ({ x: h.x, y: Math.min(-9, h.y + h.tall + 5), z: h.z }));
@@ -172,7 +222,7 @@ export class Life {
   }
 
   cull(cam, detail = 1) {
-    for (const s of this.sets ?? []) { const d = s.centre.distanceTo(cam) - s.r; s.mesh.visible = d < s.range * detail; if (s.far) s.mesh.geometry = d < 32 * detail ? s.near : s.far; }
+    for (const s of this.sets ?? []) { const d = s.centre.distanceTo(cam) - s.r; s.mesh.visible = d < s.range * detail; if (s.far) s.mesh.geometry = d < s.close * detail ? s.near : s.mid && d < 34 * detail ? s.mid : s.far; }
   }
   clear() { this.group?.traverse((o) => o.isInstancedMesh && o.dispose()); this.group?.removeFromParent(); this.sets = []; }
 }

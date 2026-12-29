@@ -112,15 +112,17 @@ export function makeCutouts(rand) {
     };
     for (const a of [1.57, 1.15, 2.0]) grow(w / 2, h - 2, a, 66, 13, 9);
   });
-  const kelp = canvasTexture(128, 512, (g, w, h) => {
-    const s = g.createLinearGradient(0, 0, w, 0); s.addColorStop(0, '#6f6a24'); s.addColorStop(.5, '#a39a3c'); s.addColorStop(1, '#5c5a1e');
-    g.fillStyle = '#7d7430'; g.fillRect(w / 2 - 4, 0, 8, h);
-    for (let y = 14; y < h; y += 62) for (const d of [-1, 1]) {
-      g.save(); g.translate(w / 2, y + (d > 0 ? 28 : 0)); g.rotate(d * (.95 + rand() * .3)); g.fillStyle = s; g.beginPath(); g.moveTo(-5, 0); g.bezierCurveTo(-17, -24, -12, -52, 0, -70); g.bezierCurveTo(12, -52, 17, -24, 5, 0); g.fill();
-      g.strokeStyle = 'rgba(50,45,10,.5)'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(0, 0); g.lineTo(0, -62); g.stroke(); g.restore();
+  // One wrinkled blade on the left four fifths, stem and gas bulb colours on the right.
+  const kelp = canvasTexture(256, 512, (g, w, h) => {
+    const W = w * .8, base = g.createLinearGradient(0, h, 0, 0); base.addColorStop(0, '#54461a'); base.addColorStop(.25, '#6f5e20'); base.addColorStop(.75, '#7f6e28'); base.addColorStop(1, '#9a8a3e'); g.fillStyle = base; g.fillRect(0, 0, W, h);
+    for (let i = 0; i < 210; i++) {      // corrugations run along the blade and wander
+      let x = rand() * W, y = rand() * h * 1.1; const light = rand() < .5, len = 40 + rand() * 150; g.strokeStyle = light ? `rgba(190,168,88,${.12 + rand() * .22})` : `rgba(48,32,6,${.14 + rand() * .26})`; g.lineWidth = 1.5 + rand() * 5; g.beginPath(); g.moveTo(x, y);
+      for (let d = 0; d < len; d += 14) { x += (rand() - .5) * 11; y -= 14; g.lineTo(x, y); } g.stroke();
     }
+    for (let i = 0; i < 9; i++) { const cx = rand() * W, cy = rand() * h * .8; for (let k = 0; k < 16; k++) { g.fillStyle = `rgba(206,204,176,${.1 + rand() * .25})`; g.beginPath(); g.arc(cx + (rand() - .5) * 34, cy + (rand() - .5) * 44, 1 + rand() * 4, 0, 7); g.fill(); } }   // crusts of tiny animals
+    for (const [x, k] of [[0, 1], [W, -1]]) { const e = g.createLinearGradient(x, 0, x + 26 * k, 0); e.addColorStop(0, 'rgba(172,150,70,.6)'); e.addColorStop(1, 'rgba(172,150,70,0)'); g.fillStyle = e; g.fillRect(Math.min(x, x + 26 * k), 0, 26, h); }
+    const stem = g.createLinearGradient(0, h, 0, 0); stem.addColorStop(0, '#85703a'); stem.addColorStop(.7, '#96803e'); stem.addColorStop(.8, '#b4933e'); stem.addColorStop(1, '#c2a24a'); g.fillStyle = stem; g.fillRect(W, 0, w - W, h);
   });
-  kelp.wrapT = THREE.RepeatWrapping;
   const grass = canvasTexture(256, 256, (g, w, h) => {
     for (let i = 0; i < 80; i++) {
       const x = w * (.5 + (rand() - .5) * .84), lean = (rand() - .5) * 80, tall = h * (.25 + rand() * .68), b = 1.6 + rand() * 1.6, k = .7 + rand() * .45;

@@ -65,7 +65,7 @@ export class Ocean {
     this.scene.add(sun, new THREE.AmbientLight(0xffffff, 1), (this.surface = surfaceMesh()));
     this.spots = [0, 1].map(() => { const l = new THREE.SpotLight(0xdcefff, 0, 0, 0.42, 0.65, 2); this.scene.add(l, l.target); return l; });
     this.flashes = [0, 1, 2, 3].map(() => { const l = new THREE.PointLight(0xffffff, 0, 0, 2); this.scene.add(l); return { l, power: 0, fade: 1 }; });
-    this.subs = [0, 1].map((t) => { const s = new SubModel(this.tex, t); s.group.visible = false; this.scene.add(s.group); return s; });
+    this.subs = [0, 1, 2, 3].map((t) => { const s = new SubModel(this.tex, t); s.group.visible = false; this.scene.add(s.group); return s; });
     this.shapes = { torpedo: torpedoGeometry(), mine: mineGeometry(), crate: crateGeometry() }; this.metal = metal(); this.props = new Map();
     this.time = 0; this.sky = 1; this.shake = 0; this.lamps = [0, 0]; this.slow = 0;
     addEventListener('resize', () => this.resize()); this.resize();
@@ -95,14 +95,19 @@ export class Ocean {
   }
   ping(slot, own, x, y, z) { U.uPing.value[slot].set(x, y, z, 0); U.uPingCol.value[slot].set(...(own ? [0.3, 1, 0.75] : [1, 0.4, 0.16])); }
 
-  /** Shows a sub at a pose; pass null to hide it. */
-  sub(slot, s, dt, lamp = 0, hull = 100) {
-    const m = this.subs[slot], spot = this.spots[slot], on = !!s; m.group.visible = on; this.lamps[slot] += ((on ? lamp : 0) - this.lamps[slot]) * Math.min(1, dt * 7); const power = this.lamps[slot] * 21000;
-    spot.intensity = power; LIGHTS.uLampPos.value[slot].w = power * 0.3; U.uShade.value[slot].w = on ? 1 : 0; if (!on) return;
-    m.place(s, dt); m.hurt.value = 1 - hull / 100; const f = forward(s.yaw, s.pitch); for (const l of m.lamps) l.visible = lamp > 0;
+  /** The beam and shadow of one sub. There are only two of these, however many subs there are, as each one slows every pixel. */
+  light(n, s, dt, lamp = 0) {
+    const spot = this.spots[n], on = !!s; if (!spot) return; this.lamps[n] += ((on ? lamp : 0) - this.lamps[n]) * Math.min(1, dt * 7); const power = this.lamps[n] * 21000;
+    spot.intensity = power; LIGHTS.uLampPos.value[n].w = power * 0.3; U.uShade.value[n].w = on ? 1 : 0; if (!on) return; const f = forward(s.yaw, s.pitch);
     spot.position.set(s.x + f[0] * 15.9, s.y + f[1] * 15.9 - 0.6, s.z + f[2] * 15.9); spot.target.position.set(spot.position.x + f[0] * 50, spot.position.y + f[1] * 50 - 5, spot.position.z + f[2] * 50);
-    LIGHTS.uLampPos.value[slot].set(spot.position.x, spot.position.y, spot.position.z, power * 0.3); LIGHTS.uLampDir.value[slot].copy(spot.target.position).sub(spot.position).normalize();
-    U.uShade.value[slot].set(s.x, s.y, s.z, 1); U.uShadeDir.value[slot].set(...f);
+    LIGHTS.uLampPos.value[n].set(spot.position.x, spot.position.y, spot.position.z, power * 0.3); LIGHTS.uLampDir.value[n].copy(spot.target.position).sub(spot.position).normalize();
+    U.uShade.value[n].set(s.x, s.y, s.z, 1); U.uShadeDir.value[n].set(...f);
+  }
+
+  /** Shows a sub at a pose; pass null to hide it. `beam` says which light it carries, if any. */
+  sub(slot, s, dt, lamp = 0, hull = 100, beam = slot) {
+    const m = this.subs[slot]; m.group.visible = !!s; this.light(beam, s, dt, lamp); if (!s) return;
+    m.place(s, dt); m.hurt.value = 1 - hull / 100; const f = forward(s.yaw, s.pitch); for (const l of m.lamps) l.visible = lamp > 0;
     // Propeller wash: cavitation bubbles at speed, silt when skimming the bottom.
     const v = Math.abs(s.speed ?? 0), tail = [s.x - f[0] * 16, s.y - f[1] * 16, s.z - f[2] * 16];
     if (Math.random() < dt * Math.max(0, v - 5.4) * 13.5) this.effects.bubbles(...tail, 6, 3, 2.2, 0.2, -f[0] * 3, 0, -f[2] * 3);

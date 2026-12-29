@@ -26,6 +26,7 @@ const MOUNTS = [
 export function startServer({ port = 8090, host = '0.0.0.0', base = '/subhunt', maxRooms = 60 } = {}) {
   base = base.replace(/\/+$/, '');
   const worlds = MAPS.map((_, i) => new World(i));
+  for (const w of worlds) { w.places(3); w.places(4); }      // worked out now, so no match has to wait for it
   const rooms = new Map();
   const cache = new Map(), perIp = new Map(), wrong = new Map();
 
@@ -116,7 +117,7 @@ export function startServer({ port = 8090, host = '0.0.0.0', base = '/subhunt', 
         if (rooms.size >= maxRooms) return fail('The server is full. Try again in a few minutes.');
         const code = newCode(), password = typeof m.password === 'string' ? m.password.trim() : '';
         if (password && !PASSWORD.test(password)) return fail('The password must be 4 to 10 letters or digits.');
-        room = new Room(code, worlds[Number.isInteger(m.map) && worlds[m.map] ? m.map : 0], Math.random, m.practice === true);
+        room = new Room(code, worlds[Number.isInteger(m.map) && worlds[m.map] ? m.map : 0], Math.random, m.practice === true, m.practice !== true && [3, 4].includes(m.players) ? m.players : 2);
         room.number = newNumber(); room.password = (!room.practice && password) || null;
         rooms.set(code, room);
         me = room.join(cleanName(m.name, 'Captain 1'), send);
@@ -126,10 +127,10 @@ export function startServer({ port = 8090, host = '0.0.0.0', base = '/subhunt', 
         if (m.t === 'join' && tries >= MAX_WRONG) return fail('Too many wrong tries. Wait ten minutes, or ask your opponent for the link.');
         const found = byNumber ? [...rooms.values()].find((r) => r.number === m.n && !r.practice) : rooms.get(String(m.code ?? '').toUpperCase());
         if (!found) { if (m.t === 'join' && !byNumber) wrong.set(ip, tries + 1); return fail(m.t === 'join' ? 'That game has ended.' : 'gone'); }
-        if (byNumber && !found.listing()?.open) return fail('Someone else has just joined that game.');
+        if (byNumber && !found.listing()?.open) return fail('That game has just filled up or started.');
         if (byNumber && !found.opensWith(m.password)) { if (m.password) wrong.set(ip, tries + 1); return fail(m.password ? 'That password is wrong. Check it and try again.' : 'That game needs a password.', 'password'); }
-        const seat = m.t === 'join' ? found.join(cleanName(m.name, 'Captain 2'), send) : found.resume(String(m.token), send);
-        if (!seat) return fail(m.t === 'join' ? 'That game already has two players.' : 'gone');
+        const seat = m.t === 'join' ? found.join(cleanName(m.name, `Captain ${found.players.indexOf(null) + 1}`), send) : found.resume(String(m.token), send);
+        if (!seat) return fail(m.t === 'join' ? found.here.length < found.seats ? 'That game has already started.' : 'That game is full.' : 'gone');
         room = found; me = seat; seat.socket = ws;
       }
       if (me) me.socket = ws;

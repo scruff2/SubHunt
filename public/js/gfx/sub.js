@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { underwater } from './water.js';
 
-export const TEAM = [new THREE.Color(0.95, 0.52, 0.08), new THREE.Color(0.1, 0.62, 0.72)];
+export const TEAM = [[0.95, 0.52, 0.08], [0.1, 0.62, 0.72], [0.42, 0.7, 0.12], [0.8, 0.2, 0.55]].map((c) => new THREE.Color(...c));
 
 const R = 2.05, NOSE = 15.2, BOW = 10.4, WAIST = -2.5, TAIL = -14.5, SAIL_TOP = 4.35, SAIL_Z = 4.4, HINGE = -12.1, MAST_TIP = 10.05, MAST_DOWN = SAIL_TOP - 0.15 - MAST_TIP;
 const { smoothstep, clamp } = THREE.MathUtils;

@@ -29,7 +29,7 @@ test('a match starts when the second player joins, after a countdown', async () 
 
 test('a silent enemy across the map is never revealed in the data sent to a player', async () => {
   const d = duel(); await run(d.room, 4.2); d.b.sub.x += 3.21; await run(d.room, 2);
-  const s = d.last(0); assert.equal(s.foe, undefined); assert.deepEqual(s.c, []);
+  const s = d.last(0); assert.deepEqual(s.foes, []); assert.equal(s.gh, undefined); assert.deepEqual(s.c, []);
   assert.ok(!JSON.stringify(s).includes(String(Math.round(d.b.sub.x * 100) / 100)));
 });
 

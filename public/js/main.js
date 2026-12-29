@@ -9,7 +9,7 @@ import { Sound } from './audio.js';
 const $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)];
 const store = { get: (k, d) => localStorage.getItem('subhunt-' + k) ?? d, set: (k, v) => localStorage.setItem('subhunt-' + k, v) };
 const sound = new Sound(), hud = new Hud(), LEVELS = ['high', 'medium', 'low'];
-let ocean, game = null, room = null, map = 0, online = true, creak = 20, beep = 0, contacts = new Set(), hurt = 0, tubes = 2;
+let ocean, game = null, room = null, map = 0, online = true, creak = 20, beep = 0, contacts = new Set(), hurt = 0, tubes = 2, seats = 2;
 
 // ---- start-up --------------------------------------------------------------------
 function loading(text, part = 0) { $('#loading').hidden = !text; $('#loading p').textContent = text ?? ''; $('#loading b').style.width = part * 100 + '%'; }
@@ -40,8 +40,8 @@ const net = new Net({
   },
   async joined(m) {
     asking = null; $('#ask').close(); await loadScene(m.map); if (game?.net === net && game.slot === m.slot && game.world === ocean.world) return;
-    game = new Game(ocean, net, m.slot); game.onBoom = (b) => onEvent({ e: 'boom', ...b }); game.onSettle = (w) => sound.settle(Math.hypot(w.x - game.shown.x, w.y - game.shown.y, w.z - game.shown.z), w === game.wrecks[game.slot] ? 0 : game.side(w.x, w.z)); contacts.clear(); document.body.className = 'playing'; $('#hud').hidden = false; $('#menuError').textContent = ''; $('#create').disabled = $('#solo').disabled = false;
-    $('#howJoin').replaceChildren('Send them the link, or tell them to pick your game in the lobby.', ...(m.password ? [' The password is ', Object.assign(document.createElement('strong'), { textContent: m.password }), '; the link works without it.'] : [])); history.replaceState(null, '', `?room=${m.code}`); hud.timed = []; hud.held.clear(); if (room) onRoom(room); document.activeElement?.blur();
+    game = new Game(ocean, net, m.slot); game.onBoom = (b) => onEvent({ e: 'boom', ...b }); game.onSettle = (w) => sound.settle(Math.hypot(w.x - game.eye.x, w.y - game.eye.y, w.z - game.eye.z), w === game.wrecks[game.slot] ? 0 : game.side(w.x, w.z)); contacts.clear(); document.body.className = 'playing'; $('#hud').hidden = false; $('#menuError').textContent = ''; $('#create').disabled = $('#solo').disabled = false;
+    $('#howJoin').replaceChildren(document.createElement('span'), ...(m.password ? [' The password is ', Object.assign(document.createElement('strong'), { textContent: m.password }), '; the link works without it.'] : [])); history.replaceState(null, '', `?room=${m.code}`); hud.timed = []; hud.held.clear(); if (room) onRoom(room); document.activeElement?.blur();
   },
   room: onRoom,
   s(m) { game?.onSnapshot(m); },
@@ -49,30 +49,42 @@ const net = new Net({
 });
 
 function onRoom(m) {
-  const before = room; room = m; if (!game) return; const me = game.slot, foe = m.players[1 - me];
+  const before = room; room = m; if (!game) return; const me = game.slot, others = m.players.filter((p, i) => p && i !== me), [foe] = others, crowd = m.seats > 2, names = (list) => new Intl.ListFormat('en').format(list.map((p) => p.name));
   game.paused = m.paused; hud.names(m, me); $('#lobby').hidden = m.phase !== 'waiting'; $('#practice').hidden = m.phase !== 'practice'; $('#result').hidden = m.phase !== 'matchEnd';
   if (m.phase === 'countdown' && !(before?.phase === 'countdown' && before.round === m.round)) { if (before?.round !== m.round || before?.phase !== 'play') { game.newRound(); sound.klaxon(); } }
   if (m.phase === 'waiting' && before?.phase !== 'waiting') game.newRound();
-  hud.hold('paused', m.paused ? `${foe?.name ?? 'Your opponent'} lost the connection. Waiting for them…` : null, '');
+  if (m.phase === 'waiting') showLobby(m, me);
+  hud.hold('paused', m.paused ? `${others.find((p) => !p.connected)?.name ?? 'Your opponent'} lost the connection. Waiting for them…` : null, '');
   if (m.phase === 'roundEnd') {
     const { winner, reason } = m.last, won = winner === me; const why = { enemy: won ? 'Enemy destroyed' : 'You were hit', ram: won ? 'You rammed them under' : 'They rammed you under', rock: won ? 'They wrecked on the rocks' : 'You wrecked on the rocks', pressure: won ? 'The deep crushed them' : 'The deep crushed your hull', time: won ? 'Time: your hull was stronger' : 'Time: their hull was stronger' }[reason];
-    hud.banner(winner === null ? 'Round drawn' : won ? 'Round won' : 'Round lost', winner === null ? (reason === 'time' ? 'Time ran out with both hulls equal' : 'You sank each other') : why);
+    if (crowd) hud.banner(winner === null ? 'Round drawn' : won ? 'Round won' : `${m.players[winner]?.name ?? 'Nobody'} wins the round`, reason === 'time' ? (winner === null ? 'Time ran out with hulls equal' : 'Time: strongest hull') : winner === null ? 'No one was left afloat' : 'Last submarine afloat');
+    else hud.banner(winner === null ? 'Round drawn' : won ? 'Round won' : 'Round lost', winner === null ? (reason === 'time' ? 'Time ran out with both hulls equal' : 'You sank each other') : why);
   } else if (m.phase !== 'countdown') hud.banner(null);
   if (m.phase === 'matchEnd') {
-    const { winner, reason } = m.result, won = winner === me; $('#result h2').textContent = winner === null ? 'A draw' : won ? 'Victory' : 'Defeat'; $('#result p').textContent = reason === 'left' ? 'Your opponent left the game.' : winner === null ? 'Neither captain got the better of the other.' : won ? 'The sea is yours.' : 'They hunted you down.';
-    const t = $('#result table'); t.replaceChildren(); if (foe) for (const row of [['', 'You', foe.name], ['Rounds won', m.players[me].wins, foe.wins], ...[['Torpedoes fired', 'fired'], ['Hits', 'hits'], ['Damage dealt', 'damage']].map(([n, k]) => [n, m.players[me].stats[k], foe.stats[k]])]) { const tr = t.insertRow(); for (const c of row) tr.insertCell().textContent = c; }
-    const b = $('#rematch'); b.textContent = !foe ? 'Wait for another opponent' : m.players[me].rematch ? `Waiting for ${foe.name}` : foe.rematch ? `Accept ${foe.name}'s rematch` : 'Rematch'; b.disabled = !!foe && m.players[me].rematch;
+    const { winner, reason } = m.result, won = winner === me; $('#result h2').textContent = winner === null ? 'A draw' : won ? 'Victory' : crowd ? `${m.players[winner]?.name ?? 'Nobody'} wins` : 'Defeat'; $('#result p').textContent = reason === 'left' ? (crowd ? 'Everyone else left the game.' : 'Your opponent left the game.') : winner === null ? (crowd ? 'No captain got the better of the rest.' : 'Neither captain got the better of the other.') : won ? 'The sea is yours.' : crowd ? 'The rest of you are on the sea floor.' : 'They hunted you down.';
+    const t = $('#result table'); t.replaceChildren(); if (foe) for (const row of [['', 'You', ...others.map((p) => p.name)], ['Rounds won', m.players[me].wins, ...others.map((p) => p.wins)], ...[['Torpedoes fired', 'fired'], ['Hits', 'hits'], ['Damage dealt', 'damage']].map(([n, k]) => [n, m.players[me].stats[k], ...others.map((p) => p.stats[k])])]) { const tr = t.insertRow(); for (const c of row) tr.insertCell().textContent = c; }
+    const b = $('#rematch'); b.textContent = !foe ? 'Wait for another opponent' : crowd ? (m.players[me].rematch ? `Waiting for ${names(others.filter((p) => !p.rematch))}` : 'Rematch') : m.players[me].rematch ? `Waiting for ${foe.name}` : foe.rematch ? `Accept ${foe.name}'s rematch` : 'Rematch'; b.disabled = !!foe && m.players[me].rematch;
   }
 }
 
+/** Who is aboard while a game fills up, and what happens next. */
+function showLobby(m, me) {
+  const here = m.players.filter(Boolean), host = m.players[m.host], crowd = m.seats > 2;
+  $('#lobby h2').textContent = crowd ? `${here.length} of ${m.seats} captains aboard` : 'Waiting for your opponent';
+  $('#aboard').replaceChildren(...(crowd ? m.players.flatMap((p, i) => (p ? [Object.assign(document.createElement('li'), { className: 't' + i, textContent: p.name + (i === me ? ' (you)' : p.connected ? '' : ' (reconnecting)') })] : [])) : []));
+  $('#howJoin span').textContent = `Send ${crowd ? 'the others' : 'them'} the link, or tell them to pick your game in the lobby.`;
+  const mine = m.host === me; $('#startNow').hidden = !crowd || !mine || here.length < 2; $('#startNow').textContent = `Start with ${here.length}`;
+  $('#lobby .quiet').firstChild.textContent = crowd && !mine && host ? `${host.name} can start before everyone is here. Meanwhile, try the controls: ` : `The sea is yours until ${crowd ? 'the battle starts' : 'they arrive'}. Try the controls: `;
+}
 const digits = (yaw) => String(Math.round(deg(yaw)) % 360).padStart(3, '0'), bearing = (yaw) => digits(yaw) + '°';
 /** Where something lies as seen from the bridge. */
 function off(yaw, own) {
   const r = (deg(yaw) - deg(own) + 540) % 360 - 180, a = Math.abs(r), hand = r > 0 ? 'starboard' : 'port';
   return a < 8 ? 'dead ahead' : a > 172 ? 'dead astern' : a < 70 ? `off the ${hand} bow` : a <= 110 ? `on the ${hand} beam` : `off the ${hand} quarter`;
 }
+const reach = (d) => 'r' + Math.max(50, Math.min(600, Math.round(d / 50) * 50));       // the clip that speaks a range
 function onEvent(e) {
-  const s = game.shown, near = (o) => Math.hypot(o.x - s.x, o.y - s.y, o.z - s.z), side = (o) => game.side(o.x, o.z);
+  const s = game.shown, ear = game.eye, near = (o) => Math.hypot(o.x - ear.x, o.y - ear.y, o.z - ear.z), crowd = room?.seats > 2, named = (n) => room?.players[n]?.name ?? 'Someone', side = (o) => game.side(o.x, o.z);
   switch (e.e) {
     case 'boom': ocean.explosion(e.x, e.y, e.z, e.s, e.glow); sound.boom(near(e), near(e) > 15 ? side(e) : 0); break;
     case 'launch': { sound.launch(); const f = forward(s.yaw, s.pitch); ocean.effects.bubbles(s.x + f[0] * 15, s.y + f[1] * 15, s.z + f[2] * 15, 90, 2, 9, 0.6); break; }
@@ -80,8 +92,12 @@ function onEvent(e) {
     case 'ping': ocean.ping(e.own ? 0 : 1, e.own, e.x, e.y, e.z); sound.ping(e.own, e.own ? 0 : side(e)); if (!e.own) hud.say('Enemy ping: they are looking for you', 'bad'); break;
     case 'echo':
       if (e.none) { hud.say('Sonar: no contact', '', 3); sound.report(['none']); break; }
-      sound.echoBack(); hud.say(`Sonar: contact bearing ${bearing(e.b)}, ${e.d} m, ${off(e.b, s.yaw)}`, 'good', 7);
-      sound.report(['conn', 'b' + digits(e.b), 'r' + Math.max(50, Math.min(600, Math.round(e.d / 50) * 50))]); break;
+      sound.echoBack(); if (e.more) {
+        const all = [e, ...e.more]; hud.say(`Sonar: ${all.length} contacts. ${all.map((c) => `${bearing(c.b)} ${c.d} m`).join(', ')}`, 'good', 9);
+        sound.report(['n' + all.length, 'b' + digits(e.b), reach(e.d), ...e.more.map((c) => 'b' + digits(c.b))]); break;
+      }
+      hud.say(`Sonar: contact bearing ${bearing(e.b)}, ${e.d} m, ${off(e.b, s.yaw)}`, 'good', 7);
+      sound.report(['conn', 'b' + digits(e.b), reach(e.d)]); break;
     case 'hit': sound.hit(); hurt = 1; ocean.shake = 3; break;
     case 'scored': hud.say('Hit!', 'good', 2.5); break;
     case 'target': hud.say(`Hit! Target hull at ${e.hull}%`, 'good', 3); break;
@@ -98,18 +114,26 @@ function onEvent(e) {
     case 'minelaid': sound.mine(); break;
     case 'decoy': sound.decoy(); break;
     case 'supply': sound.supply(); hud.say('Supplies aboard: hull repaired, weapons restocked', 'good', 3.5); break;
-    case 'sweep': sound.klaxon(); hud.say('Both submarines revealed', '', 3); break;
-    case 'sunk': game.onSunk(e); sound.sinking(near(e), e.slot === game.slot ? 0 : side(e)); if (room?.phase === 'practice' && e.slot !== game.slot) hud.say('Target destroyed', 'good', 4); else if (['waiting', 'practice'].includes(room?.phase)) hud.say('Your sub was lost. A new one is ready.', '', 4); break;
+    case 'sweep': sound.klaxon(); hud.say(crowd ? 'All submarines revealed' : 'Both submarines revealed', '', 3); break;
+    case 'sunk': game.onSunk(e); sound.sinking(near(e), e.slot === game.slot ? 0 : side(e)); if (crowd && room.phase === 'play') { tellSunk(e, named); break; } if (e.slot !== game.slot && room?.phase === 'waiting') break; if (room?.phase === 'practice' && e.slot !== game.slot) hud.say('Target destroyed', 'good', 4); else if (['waiting', 'practice'].includes(room?.phase)) hud.say('Your sub was lost. A new one is ready.', '', 4); break;
+    case 'left': hud.say(`${e.name} left the game`, '', 4); break;
   }
+}
+function tellSunk(e, named) {
+  const me = game.slot, own = e.slot === me, by = e.by === null || e.by === e.slot ? null : e.by, how = { rock: 'wrecked on the rocks', pressure: 'crushed by the deep' }[e.why];
+  hud.say(own ? `You were ${how ?? (by === null ? 'sunk by your own weapon' : `sunk by ${named(by)}`)}` : by === me ? `You sank ${named(e.slot)}` : `${named(e.slot)} was ${how ?? (by === null ? 'sunk by their own weapon' : `sunk by ${named(by)}`)}`, own ? 'bad' : by === me ? 'good' : '', 6);
 }
 
 function toMenu() {
-  game = null; room = null; sound.hush(); document.body.className = 'menu'; refreshGames(); for (const id of ['#hud', '#lobby', '#practice', '#result', '#chart']) $(id).hidden = true; hud.banner(null); $('#pause').close(); ocean.sub(0, null, 0); ocean.sub(1, null, 0); for (const k of ['torpedo', 'mine']) ocean.sweepProps(k); sound.frame(null, 1);
+  game = null; room = null; sound.hush(); document.body.className = 'menu'; refreshGames(); for (const id of ['#hud', '#lobby', '#practice', '#result', '#chart']) $(id).hidden = true; hud.banner(null); $('#pause').close(); document.body.classList.remove('ghost'); for (let n = 0; n < 4; n++) ocean.sub(n, null, 0); for (const k of ['torpedo', 'mine']) ocean.sweepProps(k); sound.frame(null, 1);
 }
 
 // ---- menus ---------------------------------------------------------------------------
 const myName = () => { store.set('name', $('#name').value.trim()); return $('#name').value.trim(); };
-const start = (practice) => { sound.start(); $('#menuError').textContent = ''; $('#create').disabled = $('#solo').disabled = true; net.seat = null; net.open({ t: 'create', name: myName(), map, practice, ...(practice ? {} : { password: $('#newPassword').value.trim() }) }); };
+const start = (practice) => { sound.start(); $('#menuError').textContent = ''; $('#create').disabled = $('#solo').disabled = true; net.seat = null; net.open({ t: 'create', name: myName(), map, practice, ...(practice ? {} : { players: seats, password: $('#newPassword').value.trim() }) }); };
+function pickSeats(n) { seats = n; store.set('players', n); [...$('#seats').children].forEach((b) => { const on = +b.textContent === n; b.setAttribute('aria-checked', on); }); }
+[...$('#seats').children].forEach((b) => (b.onclick = () => pickSeats(+b.textContent))); pickSeats([2, 3, 4].includes(+store.get('players', 2)) ? +store.get('players', 2) : 2);
+$('#startNow').onclick = (e) => { net.send({ t: 'start' }); e.target.blur(); };
 $('#create').onclick = () => { if (!/^([\p{L}\p{N}]{4,10})?$/u.test($('#newPassword').value.trim())) { $('#menuError').textContent = 'The password must be 4 to 10 letters or digits.'; return $('#newPassword').focus(); } start(false); };
 $('#newPassword').onkeydown = (e) => { if (e.key === 'Enter') $('#create').click(); }; $('#solo').onclick = () => start(true);
 const join = (how) => { sound.start(); $('#menuError').textContent = ''; net.seat = null; net.open({ t: 'join', name: myName(), ...how }); };
@@ -122,7 +146,7 @@ async function refreshGames() {
   const now = JSON.stringify(list); if (now === listed) return; listed = now;
   const el = (tag, text, props = {}) => Object.assign(document.createElement(tag), { textContent: text, ...props });
   $('#games').replaceChildren(...(!list?.length ? [el('li', list ? 'No games yet. Create one, and it appears here for others to join.' : "Can't reach the game server. Trying again…", { className: 'quiet' })] : list.map((g) => {
-    const li = el('li', ''), text = el('div', ''); text.append(el('b', g.names.join(' v ')), el('small', `${MAPS[g.map]?.name ?? ''}, ${!g.open ? 'battle in progress' : g.locked ? 'password needed' : 'open to anyone'}`)); li.append(text);
+    const li = el('li', ''), text = el('div', ''); text.append(el('b', g.names.join(g.seats > 2 ? ', ' : ' v ')), el('small', `${MAPS[g.map]?.name ?? ''}, ${g.open && g.seats > 2 ? `${g.names.length} of ${g.seats} aboard, ` : ''}${!g.open ? 'battle in progress' : g.locked ? 'password needed' : 'open to anyone'}`)); li.append(text);
     if (g.open) li.append(el('button', g.locked ? '🔒 Join' : 'Join', { ariaLabel: `Join ${g.names[0]}'s game`, onclick: () => (g.locked ? askPassword(g) : join({ n: g.n })) })); return li;
   })));
 }
@@ -138,7 +162,7 @@ function invite(code) {
 }
 $('#decline').onclick = () => { history.replaceState(null, '', location.pathname); $('#menuError').textContent = ''; invite(null); };
 $('#copy').onclick = async () => { const link = location.href; try { await navigator.clipboard.writeText(link); $('#copy').textContent = 'Link copied'; } catch { prompt('Copy this link:', link); } setTimeout(() => ($('#copy').textContent = 'Copy invite link'), 2500); };
-$('#rematch').onclick = () => net.send({ t: room?.players[1 - game.slot] ? 'rematch' : 'wait' });
+$('#rematch').onclick = () => net.send({ t: room?.players.some((p, i) => p && i !== game.slot) ? 'rematch' : 'wait' });
 const acts = {
   quality() { const q = LEVELS[(LEVELS.indexOf(ocean.pipeline.name) + 1) % 3]; store.set('quality', q); setQuality(q); }, sound() { sound.next(); labels(); }, resume() { $('#pause').close(); },
   leave() { net.leave(); history.replaceState(null, '', location.pathname); toMenu(); },
@@ -149,6 +173,7 @@ document.addEventListener('click', (e) => { const b = e.target.closest('[data-ac
 const HELD = ['KeyA', 'KeyD', 'KeyR', 'KeyF', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'], ACTION = { Space: 'fire', KeyQ: 'ping', KeyE: 'mine', KeyX: 'decoy', KeyC: 'mast' };
 addEventListener('keydown', (e) => {
   if (!game || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('dialog[open]')) return;
+  if (game.ghost && ['ArrowLeft', 'ArrowRight', 'KeyA', 'KeyD'].includes(e.code)) { if (!e.repeat) game.switchWatch(/Left|A$/.test(e.code) ? -1 : 1); e.preventDefault(); return; }
   if (HELD.includes(e.code)) { game.keys.add(e.code); e.preventDefault(); return; }
   if (e.repeat) { if (e.code === 'Space') e.preventDefault(); return; }
   if (e.code === 'KeyW') game.order = Math.min(ORDERS.length - 1, game.order + 1); else if (e.code === 'KeyS') game.order = Math.max(0, game.order - 1);
@@ -185,7 +210,7 @@ function frame(now) {
     if (m) { const ready = m.tubes.filter((x) => x === 0).length; if (ready > tubes && game.live) sound.loaded(); tubes = ready; }
     if (m) { for (const c of m.c) if (!contacts.has(c.id)) { contacts.add(c.id); sound.contact(game.sideOf(c.b)); } contacts = new Set(m.c.map((c) => c.id)); if (m.ph === 'countdown' && room?.phase === 'countdown') hud.banner(String(Math.max(1, Math.ceil(m.tm))), `Round ${room?.round ?? 1}`); }
   } else { showcase(now / 1000, dt); sound.frame(null, dt); }
-  hurt *= Math.exp(-1.5 * dt); const low = game?.latest && game.latest.hull < 30 ? 0.16 + 0.1 * Math.sin(now / 260) : 0; ocean.render(dt, { hurt: Math.max(hurt, low) }); ocean.pipeline.adapt();
+  hurt *= Math.exp(-1.5 * dt); const low = game?.latest && !game.ghost && game.latest.hull < 30 ? 0.16 + 0.1 * Math.sin(now / 260) : 0; ocean.render(dt, { hurt: Math.max(hurt, low) }); ocean.pipeline.adapt();
 }
 requestAnimationFrame(frame);
 

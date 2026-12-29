@@ -27,7 +27,9 @@ export class Hud {
   // ---- every frame ------------------------------------------------------------
   update(game, camera) {
     const m = game.latest; if (!m) return; const s = game.shown, w = game.world;
-    this.drawCompass(game, m, s); this.placeMarks(game, m, camera); this.alerts();
+    document.body.classList.toggle('ghost', game.ghost); this.placeMarks(game, m, camera);
+    if (game.ghost) { for (const k of ['aground', 'shoal', 'rock', 'crush', 'torpedo']) this.hold(k, null); this.danger = null; this.alerts(); this.clock(m); $('#watching b').textContent = this.players?.[game.watch]?.name ?? ''; return; }
+    this.drawCompass(game, m, s); this.alerts();
     const now = performance.now(); if (now < this.next) return; this.next = now + 66;
     this.drawScope(game, m, s);
     const depth = Math.round(-s.y); $('#depth b').textContent = depth; $('#depth').className = s.y < CRUSH ? 'bad' : '';
@@ -52,6 +54,9 @@ export class Hud {
     const [up, held, wait] = m.mast, block = mastBlock(s), mast = $('[data-key=mast] .state'), label = up ? '<i><b></b></i>' : wait > 0 ? `Wait ${Math.ceil(wait)} s` : block === 'deep' ? 'Too deep' : block === 'fast' ? 'Too fast' : 'Ready';
     if (this.mastText !== label) mast.innerHTML = this.mastText = label; if (up) mast.querySelector('b').style.width = 100 * held / RULES.mastTime + '%';
     for (const [k, off] of [['mast', !up && (wait > 0 || !!block)], ['fire', !m.tubes.includes(0)], ['ping', m.pw > 0], ['mine', !m.mines], ['decoy', !m.decoys]]) $(`[data-key=${k}]`).classList.toggle('off', off);
+    this.clock(m);
+  }
+  clock(m) {
     const c = $('#clock'); c.hidden = m.ph !== 'play'; const t = Math.max(0, Math.ceil(m.tm)); c.textContent = `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; c.className = t <= RULES.sweepTime ? 'late' : '';
   }
 
@@ -105,17 +110,20 @@ export class Hud {
       if (!el) { el = document.createElement('div'); el.append(document.createElement('span')); $('#marks').append(el); this.marks.set(id, el); } el.className = cls; el.firstChild.textContent = text; el.style.transform = `translate(${((v.x + 1) / 2) * W}px, ${((1 - v.y) / 2) * H}px)`;
     };
     const far = (o) => Math.round(Math.hypot(o.x - s.x, o.y - s.y, o.z - s.z)) + ' m';
-    const foe = game.foe; // once the enemy is in sight, mark the sub itself rather than the last sonar fix
-    for (const c of m.c) if (c.x !== undefined) { const p = foe && Math.hypot(c.x - foe.x, c.y - foe.y, c.z - foe.z) < 40 ? foe : c; put(c.id, 'foe', p.x, p.y, p.z, `${c.id}, ${far(p)}`); }
-    (game.torpedoes ?? []).forEach((t, i) => { if (!t.mine) put('t' + i, 'torp', t.x, t.y, t.z, far(t)); });
+    if (game.ghost) for (const f of game.foes.values()) put('p' + f.slot, 'name t' + f.slot, f.x, f.y + 9, f.z, this.players?.[f.slot]?.name ?? '');
+    // Once an enemy is in sight, mark the sub itself rather than the last sonar fix.
+    for (const c of m.c) if (c.x !== undefined) { const p = game.behind(c) ?? c; put(c.id, 'foe', p.x, p.y, p.z, `${c.id}, ${far(p)}`); }
+    (game.torpedoes ?? []).forEach((t, i) => { if (!t.mine && !game.ghost) put('t' + i, 'torp', t.x, t.y, t.z, far(t)); });
     for (const [id, el] of this.marks) if (!seen.has(id)) { el.remove(); this.marks.delete(id); }
   }
 
   // ---- match state --------------------------------------------------------------
   names(room, slot) {
-    [['#nameL', slot], ['#nameR', 1 - slot]].forEach(([el, i]) => {
-      const p = room.players[i], box = $(el); box.replaceChildren(); if (!p || room.phase === 'practice') return; const pips = document.createElement('span'); pips.className = 't' + i;
-      for (let n = 0; n < RULES.winsNeeded; n++) pips.append(Object.assign(document.createElement('span'), { className: 'pip' + (n < p.wins ? ' on' : '') })); const name = document.createTextNode(` ${p.name} `); if (i === slot) box.append(name, pips); else box.append(pips, name);
+    this.players = room.players; const others = room.players.map((_, i) => i).filter((i) => i !== slot); $('#nameL').replaceChildren(); $('#nameR').replaceChildren();
+    [slot, ...others].forEach((i) => {
+      const p = room.players[i]; if (!p || room.phase === 'practice') return; const box = document.createElement('div'); $(i === slot ? '#nameL' : '#nameR').append(box);
+      if (room.seats > 2 && ['play', 'roundEnd'].includes(room.phase) && !p.afloat) box.className = 'sunk'; const lost = room.seats > 2 && !p.connected ? '(reconnecting) ' : '', pips = document.createElement('span'); pips.className = 't' + i;
+      for (let n = 0; n < RULES.winsNeeded; n++) pips.append(Object.assign(document.createElement('span'), { className: 'pip' + (n < p.wins ? ' on' : '') })); const name = document.createTextNode(` ${p.name} ${lost}`); if (i === slot) box.append(name, pips); else box.append(pips, name);
     });
   }
   banner(title, text) { $('#banner').hidden = !title; $('#banner h2').textContent = title ?? ''; $('#banner p').textContent = text ?? ''; }

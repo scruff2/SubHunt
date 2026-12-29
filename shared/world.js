@@ -211,6 +211,25 @@ export class World {
     return best.pair;
   }
 
+  /** Start places for a number of players, spread evenly around the edge and all facing the middle. */
+  places(n) {
+    if (n <= 2) return this.spawns;
+    this.rings ??= new Map(); if (this.rings.has(n)) return this.rings.get(n);
+    const spot = (a) => {
+      const x = Math.sin(a) * 445, z = Math.cos(a) * 445; let ground = -400;
+      for (let dx = -36; dx <= 36; dx += 12) for (let dz = -36; dz <= 36; dz += 12) ground = Math.max(ground, this.topAt(x + dx, z + dz));
+      return { x, z, ground, y: clamp(ground + 24, -115, -16), yaw: Math.atan2(-x, -z) };
+    };
+    const all = Array.from({ length: 180 }, (_, i) => spot((i / 180) * Math.PI * 2)), step = 180 / n; let best = null;
+    for (let turn = 0; turn < step; turn++) {
+      // Each place may shift a little to find deeper water.
+      const ring = Array.from({ length: n }, (_, i) => { let pick = null; for (let j = -6; j <= 6; j++) { const s = all[(Math.round(turn + i * step + j) + 180) % 180], cost = 3 * Math.max(0, s.ground + 42) + Math.abs(j) * 0.5; if (!pick || cost < pick.cost) pick = { s, cost }; } return pick; });
+      const depths = ring.map((r) => r.s.y), sight = ring.reduce((a, r, i) => a + ring.slice(i + 1).filter((q) => this.clear(r.s, q.s)).length, 0), cost = ring.reduce((a, r) => a + r.cost, 0) + Math.max(...depths) - Math.min(...depths) + 60 * sight;
+      if (!best || cost < best.cost) best = { cost, ring: ring.map((r) => r.s) };
+    }
+    this.rings.set(n, best.ring); return best.ring;
+  }
+
   /** Approximate distance to rock at a point; negative inside rock. */
   sample(x, y, z) {
     const over = y > 0 ? y : 0;

@@ -38,12 +38,12 @@ test('lobby: lists open games, asks for passwords, and never gives away the link
   solo.say({ t: 'create', name: 'Sol', practice: true, password: 'abcd' }); await solo.next('joined');
   b.say({ t: 'create', name: 'Bea', password: 'no' }); assert.match((await b.next('err')).msg, /4 to 10/);
   b.say({ t: 'create', name: 'Bea', password: 'Shark7' }); const secret = await b.next('joined'); assert.equal(secret.password, 'Shark7');
-  const list = await games(); assert.deepEqual(list, [{ n: 1, names: ['Ann'], map: 2, open: true, locked: false }, { n: list[1].n, names: ['Bea'], map: 0, open: true, locked: true }], 'practice games stay out, and no code or password is shown');
+  const list = await games(); assert.deepEqual(list, [{ n: 1, names: ['Ann'], map: 2, seats: 2, open: true, locked: false }, { n: list[1].n, names: ['Bea'], map: 0, seats: 2, open: true, locked: true }], 'practice games stay out, and no code or password is shown');
 
   const c = await open('10.0.0.2'); c.say({ t: 'join', n: list[1].n }); assert.equal((await c.next('err')).why, 'password');
   c.say({ t: 'join', n: list[1].n, password: 'wrong' }); assert.match((await c.next('err')).msg, /wrong/);
   c.say({ t: 'join', n: list[1].n, name: 'Cy', password: ' shark7 ' }); await c.next('joined');
-  const d = await open('10.0.0.3'); d.say({ t: 'join', n: list[1].n, password: 'shark7' }); assert.match((await d.next('err')).msg, /just joined/);
+  const d = await open('10.0.0.3'); d.say({ t: 'join', n: list[1].n, password: 'shark7' }); assert.match((await d.next('err')).msg, /just filled up/);
   d.say({ t: 'join', n: 1, name: 'Di' }); await d.next('joined');
   assert.deepEqual((await games()).map((g) => [g.names.join(), g.open]), [['Ann,Di', false], ['Bea,Cy', false]]);
 
@@ -53,4 +53,21 @@ test('lobby: lists open games, asks for passwords, and never gives away the link
   f.say({ t: 'join', n, password: 'Whale8' }); assert.match((await f.next('err')).msg, /Too many/);
   const g = await open('10.0.0.6'); g.say({ t: 'join', code, name: 'Gus' }); await g.next('joined');
   a.ws.terminate(); d.ws.terminate(); await new Promise((r) => setTimeout(r, 100)); assert.ok(!(await games()).some((x) => x.names.includes('Ann')), 'abandoned games are not listed');
+});
+
+test('a four-player game fills up in the lobby, and only the host can start it early', async (t) => {
+  const app = startServer({ port: 0, host: '127.0.0.1' }); const port = await app.ready; t.after(() => app.close());
+  const games = async () => (await fetch(`http://127.0.0.1:${port}/subhunt/games`)).json();
+  const open = () => new Promise((ok, no) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/subhunt/ws`), log = []; ws.on('message', (m) => log.push(JSON.parse(m))); ws.on('error', no);
+    ws.on('open', () => ok({ log, say: (m) => ws.send(JSON.stringify(m)), until: async (f) => { for (let i = 0; i < 300; i++) { const h = log.findLast(f); if (h) return h; await new Promise((r) => setTimeout(r, 10)); } throw new Error('timed out'); } }));
+  });
+  const a = await open(), b = await open(), c = await open(), d = await open();
+  a.say({ t: 'create', name: 'Ann', players: 4 }); await a.until((m) => m.t === 'joined');
+  b.say({ t: 'join', n: 1 }); await b.until((m) => m.t === 'joined'); c.say({ t: 'join', n: 1 }); await c.until((m) => m.t === 'joined');
+  const [g] = await games(); assert.deepEqual([g.names, g.seats, g.open], [['Ann', 'Captain 2', 'Captain 3'], 4, true]);
+  b.say({ t: 'start' }); await new Promise((r) => setTimeout(r, 80)); assert.ok(!b.log.some((m) => m.phase === 'countdown'), 'a guest cannot start it');
+  a.say({ t: 'start' }); await c.until((m) => m.t === 'room' && m.phase === 'countdown'); assert.equal((await games())[0].open, false);
+  d.say({ t: 'join', n: 1 }); assert.match((await d.until((m) => m.t === 'err')).msg, /filled up or started/);
+  for (const players of [9, '4', -1, null]) { const x = await open(); x.say({ t: 'create', players }); await x.until((m) => m.t === 'joined'); assert.equal((await x.until((m) => m.t === 'room')).seats, 2); }
 });

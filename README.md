@@ -1,6 +1,6 @@
 # SubHunt
 
-A two-player online submarine duel in 3D, played in the browser. Reefs, sandbars, trenches, caves and seamounts
+An online submarine battle in 3D for two to four players, played in the browser. Reefs, sandbars, trenches, caves and seamounts
 to hide in; sonar, a radio mast, torpedoes, mines and decoys to hunt with.
 
 ## Play on this computer or your home network
@@ -11,7 +11,8 @@ npm start
 ```
 
 Open the address it prints. To learn the controls, pick **Practice alone** and hunt a stationary target.
- One player creates a game, with a password if they like. The other picks it from the list of games, or opens the invite link.
+ One player creates a game for 2, 3 or 4, with a password if they like. The others pick it from the list of games, or open the invite link.
+With 3 or 4 it is everyone for themselves, and the last submarine afloat wins the round.
 
 ## How it fits together
 

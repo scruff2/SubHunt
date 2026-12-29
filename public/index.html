@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SubHunt: a two-player submarine duel</title>
-<meta name="description" content="Hunt your opponent through reefs, trenches, caves and seamounts. Two players, one ocean, in the browser.">
+<title>SubHunt: a submarine battle for 2 to 4 players</title>
+<meta name="description" content="Hunt each other through reefs, trenches, caves and seamounts. Two to four players, one ocean, in the browser.">
 <meta name="theme-color" content="#04141c">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
@@ -15,12 +15,13 @@
 
 <main id="menu">
   <h1>SubHunt</h1>
-  <p class="lead">Two submarines, one stretch of sea. Listen, hide, and fire first.</p>
+  <p class="lead">Hostile submarines, one stretch of sea. Listen, hide, and fire first.</p>
   <label class="field">Captain's name <input id="name" maxlength="16" autocomplete="nickname" placeholder="Captain"></label>
   <section id="hostBox">
     <h2>Start a game</h2>
     <div id="maps" role="radiogroup" aria-label="Battleground"></div>
-    <label class="field">Password (optional) <input id="newPassword" maxlength="10" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Anyone can join without one"></label>
+    <div class="row setup"><div class="field"><span id="seatsLabel">Players</span><div id="seats" role="radiogroup" aria-labelledby="seatsLabel"><button type="button" role="radio">2</button><button type="button" role="radio">3</button><button type="button" role="radio">4</button></div></div>
+    <label class="field">Password (optional) <input id="newPassword" maxlength="10" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Open to anyone"></label></div>
     <div class="row"><button id="create" class="main">Create game</button><button id="solo">Practice alone</button></div>
   </section>
   <section id="inviteBox" hidden>
@@ -55,13 +56,15 @@
       <li data-key="mast"><kbd>C</kbd><span>Mast</span><div class="state"></div></li>
     </ul>
   </div>
+  <p id="watching">Watching <b></b>. Press <kbd>←</kbd> <kbd>→</kbd> to switch</p>
   <canvas id="scope" width="480" height="480" aria-label="Sonar"></canvas>
 </div>
 
 <div id="lobby" class="card" hidden>
-  <h2>Waiting for your opponent</h2>
+  <h2></h2>
+  <ul id="aboard"></ul>
   <p id="howJoin"></p>
-  <button id="copy" class="main">Copy invite link</button>
+  <div class="row"><button id="copy" class="main">Copy invite link</button><button id="startNow" hidden>Start now</button></div>
   <p class="quiet">The sea is yours until they arrive. Try the controls: <button class="link" data-open="help">how to play</button></p>
 </div>
 <div id="practice" class="card" hidden>
@@ -101,7 +104,8 @@
       <li><b>Sandbars hold you fast.</b> If you run aground, go full astern and rise (<kbd>↓</kbd>). It's loud.</li>
       <li><b>Below 255 m the sea crushes your hull.</b></li>
       <li><b>Supplies</b> in caves and on reefs repair the hull and refill weapons.</li>
-      <li>First to win two rounds takes the match. Near the end of a round, both subs are revealed every 15 seconds.</li>
+      <li>First to win two rounds takes the match. Near the end of a round, every sub is revealed every 15 seconds.</li>
+      <li><b>With 3 or 4 players it's everyone for themselves.</b> The last sub afloat wins the round. If you're sunk, you watch the others until it ends.</li>
     </ul>
   </div>
   <form method="dialog"><button class="main">Got it</button></form>

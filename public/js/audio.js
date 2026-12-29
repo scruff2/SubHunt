@@ -51,7 +51,7 @@ export class Sound {
     set(this.motor.gain, s ? 0.15 + v * 0.2 : 0); set(this.tract.frequency, 620 + v * 1000); for (const h of this.hum) set(h.o.frequency, (32 + v * 44) * h.k);
     set(this.screw.g.gain, s ? 0.03 + v * 0.42 : 0); set(this.screw.beat.frequency, 0.8 + v * 6.5); set(this.flow.g.gain, v * v * 0.3); set(this.flow.f.frequency, 450 + v * 700);
     // Tanks: air hisses when she blows them to rise, water rumbles in when she floods them to dive.
-    set(this.valve.g.gain, s?.valve ? 0.06 : 0, s?.valve ? 0.25 : 0.4); if (s?.valve) set(this.valve.f.frequency, s.valve > 0 ? 2300 : 750);
+    set(this.valve.g.gain, !s?.valve ? 0 : s.valve > 0 ? 0.03 : 0.06, s?.valve ? 0.25 : 0.4); if (s?.valve) set(this.valve.f.frequency, s.valve > 0 ? 2300 : 750);
     // Below 1 she was found by ping, not by ear.
     const c = s?.contact?.q >= 1 ? s.contact : null; set(this.enemy.g.gain, c ? clamp((c.q - 0.75) * 0.34, 0.13, 0.75) : 0, 0.4); if (c) { set(this.enemy.pan.pan, c.pan); set(this.enemy.beat.frequency, 2.6 + c.q); }
     this.fish.forEach((f, i) => { const q = s?.torpedoes[i]; set(f.g.gain, q ? 0.42 * Math.exp(-q.d / 130) * (q.mine ? 0.7 : 1.3) : 0, 0.08); if (q) { set(f.pan.pan, q.pan, 0.08); for (const o of f.os) set(o.o.frequency, 620 * o.k * q.pitch, 0.08); } });

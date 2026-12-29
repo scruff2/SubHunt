@@ -10,7 +10,7 @@ const spin = (a, b, t) => a + wrapAngle(b - a) * t;
 export class Game {
   constructor(ocean, net, slot) {
     Object.assign(this, { ocean, net, slot, world: ocean.world, order: 1, seq: 0, owed: 0, history: new Map(), snaps: [], offset: null, lamp: true, wrecks: [null, null], keys: new Set() });
-    this.view = { yaw: null, pitch: 0, dist: 40, dragYaw: 0, dragPitch: 0, idle: 9, reach: 35 };
+    this.view = { yaw: null, pitch: 0, dist: 40, dragYaw: 0, dragPitch: 0, homing: false, reach: 35 };
     this.sub = newSub(this.world.spawns[slot]); this.prev = { ...this.sub }; this.shown = { ...this.sub }; this.phase = 'waiting'; this.torpedoTrail = new Map();
   }
 
@@ -44,7 +44,7 @@ export class Game {
     if (this.phase === 'waiting' || (this.phase === 'practice' && e.slot === this.slot)) return;
     this.wrecks[e.slot] = { x: e.x, y: e.y, z: e.z, v: [0, -0.8, 0], nose: Math.random() < 0.7 ? -1 : 1, yaw: e.yaw, pitch: 0, speed: 0, yr: 0, t: 0, blasts: 0, list: Math.random() < 0.5 ? -1 : 1, sinking: true };
   }
-  newRound() { this.wrecks = [null, null]; this.radio = null; this.order = 1; this.view.yaw = null; this.view.dragYaw = this.view.dragPitch = 0; this.history.clear(); }
+  newRound() { this.wrecks = [null, null]; this.radio = null; this.order = 1; this.view.yaw = null; this.history.clear(); }
 
   update(dt) {
     const me = this.latest, alive = (me?.hull ?? 100) > 0;
@@ -118,13 +118,16 @@ export class Game {
   /** The latest radio report while it is still worth showing: { x, z, fade }. */
   get report() { const left = this.radio ? this.radio.until - performance.now() / 1000 : 0; return left > 0 ? { ...this.radio, fade: Math.min(1, left / 8) } : null; }
 
-  drag(dx, dy) { this.view.dragYaw -= dx * 0.005; this.view.dragPitch = Math.max(-0.9, Math.min(1.25, this.view.dragPitch + dy * 0.004)); this.view.idle = 0; }
-  zoom(d) { this.view.dist = Math.max(20, Math.min(75, this.view.dist * (d > 0 ? 1.1 : 0.91))); }
+  drag(dx, dy) { this.view.dragYaw -= dx * 0.005; this.view.dragPitch = Math.max(-0.9, Math.min(1.25, this.view.dragPitch + dy * 0.004)); this.view.homing = false; }
+  /** Swings the camera back to its usual place behind the sub. */
+  resetView() { this.view.homing = true; this.view.dragYaw = wrapAngle(this.view.dragYaw); }
+  zoom(d) { this.view.homing = false; this.view.dist = Math.max(20, Math.min(75, this.view.dist * (d > 0 ? 1.1 : 0.91))); }
 
   camera(dt, s) {
     const v = this.view, cam = this.ocean.camera; if (v.yaw === null) { v.yaw = s.yaw; v.pitch = s.pitch; }
     v.yaw += wrapAngle(s.yaw - v.yaw) * Math.min(1, dt * 1.7); v.pitch += (s.pitch - v.pitch) * Math.min(1, dt * 1.5);
-    if (!v.held && (v.idle += dt) > 2.5) { const k = Math.exp(-2.4 * dt); v.dragYaw = wrapAngle(v.dragYaw) * k; v.dragPitch *= k; }
+    // The player's angle and zoom stay put, turning with the sub, until they ask for the usual view.
+    if (v.homing) { const k = Math.exp(-5 * dt); v.dragYaw *= k; v.dragPitch *= k; v.dist = 40 + (v.dist - 40) * k; if (Math.abs(v.dragYaw) + Math.abs(v.dragPitch) + Math.abs(v.dist - 40) / 40 < 0.002) { v.dragYaw = v.dragPitch = 0; v.dist = 40; v.homing = false; } }
     const yaw = v.yaw + v.dragYaw, up = Math.max(-1.2, Math.min(1.35, 0.3 - v.pitch * 0.55 + v.dragPitch)), c = Math.cos(up);
     const from = [s.x, s.y + 4.6, s.z], dir = [-Math.sin(yaw) * c, Math.sin(up), -Math.cos(yaw) * c];
     let reach = v.dist; if (from[1] + dir[1] * reach > -1.6) { dir[1] = (-1.6 - from[1]) / reach; }

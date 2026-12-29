@@ -119,7 +119,7 @@ addEventListener('keydown', (e) => {
   else if (ACTION[e.code]) { if (e.code === 'Space' && document.activeElement?.tagName === 'BUTTON') return; e.preventDefault(); net.send({ t: ACTION[e.code] });
     if (e.code === 'KeyC' && game.latest && !game.latest.mast[0]) { const block = mastBlock(game.shown), wait = Math.ceil(game.latest.mast[2]); if (block) hud.say(block === 'deep' ? `Mast: rise to ${RULES.mastDepth} m first` : 'Mast: slow to Silent first', '', 2.5); else if (wait) hud.say(`Mast ready in ${wait} s`, '', 1.5); }
     if (e.code === 'Space' && !game.latest?.tubes.includes(0)) hud.say(game.latest?.tubes.every((t) => t < 0) ? 'No torpedoes left. Find supplies.' : 'Reloading', '', 1.5); }
-  else if (e.code === 'KeyL') game.lamp = !game.lamp; else if (e.code === 'KeyM') $('#chart').hidden = !$('#chart').hidden; else if (e.code === 'KeyH') $('#help').showModal();
+  else if (e.code === 'KeyL') game.lamp = !game.lamp; else if (e.code === 'KeyV') game.resetView(); else if (e.code === 'KeyM') $('#chart').hidden = !$('#chart').hidden; else if (e.code === 'KeyH') $('#help').showModal();
   else if (e.code === 'Escape') { if (!$('#chart').hidden) $('#chart').hidden = true; else $('#pause').showModal(); e.preventDefault(); }
 });
 // Browsers keep a page silent until it is touched, and a reload mid-match starts that over.

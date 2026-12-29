@@ -7,7 +7,7 @@ import { underwater } from './water.js';
 
 export const TEAM = [new THREE.Color(0.95, 0.52, 0.08), new THREE.Color(0.1, 0.62, 0.72)];
 
-const R = 2.05, NOSE = 15.2, BOW = 10.4, WAIST = -2.5, TAIL = -14.5, SAIL_TOP = 4.35, SAIL_Z = 4.4, HINGE = -12.1;
+const R = 2.05, NOSE = 15.2, BOW = 10.4, WAIST = -2.5, TAIL = -14.5, SAIL_TOP = 4.35, SAIL_Z = 4.4, HINGE = -12.1, MAST_TIP = 10.05, MAST_DOWN = SAIL_TOP - 0.15 - MAST_TIP;
 const { smoothstep, clamp } = THREE.MathUtils;
 const flat = (g) => { const out = g.index ? g.toNonIndexed() : g; for (const k of Object.keys(out.attributes)) if (!['position', 'normal'].includes(k)) out.deleteAttribute(k); return out; };
 
@@ -110,7 +110,7 @@ function parts() {
   const tube = new THREE.CapsuleGeometry(0.15, 13.5, 6, 14); tube.rotateX(Math.PI / 2); tube.translate(1.22, 1.72, 0.2);
   const body = mergeGeometries([hull(), sail(), flat(tube), plate(1), plate(-1), ...TAILFIN.map((f) => fin({ ...f, to: 0.575, at: [0, 0, HINGE] }))]);
   const masts = mergeGeometries([
-    rod(0.075, 2.0, 0, SAIL_TOP - 0.1, 4.9), rod(0.115, 0.34, 0, SAIL_TOP + 1.86, 4.9), rod(0.16, 1.35, 0.03, SAIL_TOP - 0.1, 3.9), rod(0.19, 0.3, 0.03, SAIL_TOP + 1.2, 3.9, 0.12), rod(0.05, 2.3, -0.1, SAIL_TOP - 0.1, 3.2, 0.02),
+    rod(0.085, 5.45, 0, SAIL_TOP - 0.1, 4.9), rod(0.13, 0.36, 0, MAST_TIP - 0.36, 4.9), rod(0.15, 1.35, 0.03, SAIL_TOP - 0.1, 3.9), rod(0.18, 0.3, 0.03, SAIL_TOP + 1.2, 3.9, 0.12), rod(0.055, 5.75, -0.1, SAIL_TOP - 0.1, 3.2, 0.02),
   ]);
   return (shared = { body, masts, prop: propeller(), rudder: mergeGeometries([flap(0), flap(2)]), planes: mergeGeometries([flap(1), flap(3)]), sailPlanes: mergeGeometries([wingPlane(1), wingPlane(-1)]) });
 }
@@ -186,7 +186,7 @@ export class SubModel {
   constructor(tex, team) {
     const p = parts();
     this.group = new THREE.Group(); this.group.rotation.order = 'YXZ';
-    this.hurt = { value: 0 }; this.raised = 0; this.rd = 0; this.pl = 0;
+    this.hurt = { value: 0 }; this.lift = MAST_DOWN; this.rd = 0; this.pl = 0;
     const skin = hullMaterial(tex, team, { hurt: this.hurt }), finSkin = hullMaterial(tex, team, { hurt: this.hurt }, true);
     const steel = underwater(new THREE.MeshStandardMaterial({ color: 0x1c1e20, roughness: 0.45, metalness: 0.6 }));
     const bronze = underwater(new THREE.MeshStandardMaterial({ color: 0x65492b, roughness: 0.45, metalness: 0.65 }), {
@@ -203,7 +203,7 @@ export class SubModel {
     this.prop.rotation.z += dt * ((s.speed ?? 0) * 0.8 + 0.25);
     this.rd = ease(this.rd, s.rd ?? 0, dt, 8); this.pl = ease(this.pl, s.pl ?? 0, dt, 8);
     this.rudder.rotation.y = this.rd * 0.5; this.planes.rotation.x = this.pl * 0.4; this.sailPlanes.rotation.x = -this.pl * 0.35;
-    // Masts stay housed in the sail except near the surface.
-    this.raised = ease(this.raised, s.y > -16 ? 1 : 0, dt, 0.9); this.masts.position.y = -2.35 * (1 - this.raised); this.masts.visible = this.raised > 0.02;
+    // The masts stay housed in the sail until raised, then go just high enough to clear the surface.
+    this.lift = ease(this.lift, s.mast ? clamp(1.3 - s.y - MAST_TIP, MAST_DOWN, 0) : MAST_DOWN, dt, 1.8); this.masts.position.y = this.lift; this.masts.visible = this.lift > MAST_DOWN + 0.05;
   }
 }

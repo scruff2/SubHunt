@@ -1,7 +1,9 @@
 // One match from this player's side: predicts our own sub, smooths everything else, drives the camera.
-import { DT, MOTION as POSE, stepSub, newSub, forward, wrapAngle } from '../shared/sim.js';
+import { DT, MOTION as POSE, stepSub, sinkWreck, newSub, forward, wrapAngle } from '../shared/sim.js';
 
 const DELAY = 0.13;                       // seconds of smoothing for things the server moves
+// A dying sub: seconds after the fatal hit, place along the hull in metres from the middle, and size of each blast.
+const DEATH = [[0.8, 7, 17], [1.7, -8, 20], [2.9, 1, 27], [3.3, 10, 15], [3.75, -9, 19]];
 const lerp = (a, b, t) => a + (b - a) * t;
 const spin = (a, b, t) => a + wrapAngle(b - a) * t;
 
@@ -40,9 +42,9 @@ export class Game {
 
   onSunk(e) {
     if (this.phase === 'waiting' || (this.phase === 'practice' && e.slot === this.slot)) return;
-    this.wrecks[e.slot] = { x: e.x, y: e.y, z: e.z, yaw: e.yaw, pitch: 0, speed: 0, yr: 0, t: 0, sinking: true };
+    this.wrecks[e.slot] = { x: e.x, y: e.y, z: e.z, v: [0, -0.8, 0], nose: Math.random() < 0.7 ? -1 : 1, yaw: e.yaw, pitch: 0, speed: 0, yr: 0, t: 0, blasts: 0, list: Math.random() < 0.5 ? -1 : 1, sinking: true };
   }
-  newRound() { this.wrecks = [null, null]; this.order = 1; this.view.yaw = null; this.view.dragYaw = this.view.dragPitch = 0; this.history.clear(); }
+  newRound() { this.wrecks = [null, null]; this.radio = null; this.order = 1; this.view.yaw = null; this.view.dragYaw = this.view.dragPitch = 0; this.history.clear(); }
 
   update(dt) {
     const me = this.latest, alive = (me?.hull ?? 100) > 0;
@@ -53,19 +55,19 @@ export class Game {
       this.history.set(this.seq, { ...this.sub }); if (this.history.size > 90) this.history.delete(this.history.keys().next().value);
     }
     const a = this.owed / DT, s = this.shown;
-    for (const k of POSE) s[k] = k === 'yaw' ? spin(this.prev[k], this.sub[k], a) : lerp(this.prev[k], this.sub[k], a); s.stuck = this.sub.stuck;
+    for (const k of POSE) s[k] = k === 'yaw' ? spin(this.prev[k], this.sub[k], a) : lerp(this.prev[k], this.sub[k], a); s.stuck = this.sub.stuck; s.mast = me?.mast[0] ?? 0;
 
     const O = this.ocean, foeSlot = 1 - this.slot;
     for (const w of this.wrecks) if (w) this.sink(w, dt);
-    O.sub(this.slot, this.wrecks[this.slot] ?? s, dt, this.lamp && alive ? 1 : 0, me?.hull ?? 100);
+    O.sub(this.slot, this.wrecks[this.slot] ?? s, dt, this.lamp && alive && !this.wrecks[this.slot] ? 1 : 0, this.wrecks[this.slot] ? 0 : me?.hull ?? 100);
 
     // Everything the server moves is drawn slightly in the past, between two known states.
     const t = performance.now() / 1000 - (this.offset ?? 0) - DELAY; let i = this.snaps.length - 1; while (i > 0 && this.snaps[i].time > t) i--;
     const A = this.snaps[i], B = this.snaps[i + 1] ?? A; if (!A) return;
     const u = B === A ? 0 : Math.max(0, Math.min(1, (t - A.time) / (B.time - A.time)));
     const f = B.foe && (A.foe ?? B.foe);
-    this.foe = f ? { x: lerp(f[1], B.foe[1], u), y: lerp(f[2], B.foe[2], u), z: lerp(f[3], B.foe[3], u), yaw: spin(f[4], B.foe[4], u), pitch: lerp(f[5], B.foe[5], u), speed: B.foe[6], yr: 0 } : null;
-    O.sub(foeSlot, this.wrecks[foeSlot] ?? this.foe, dt, 0.35, 100);
+    this.foe = f ? { x: lerp(f[1], B.foe[1], u), y: lerp(f[2], B.foe[2], u), z: lerp(f[3], B.foe[3], u), yaw: spin(f[4], B.foe[4], u), pitch: lerp(f[5], B.foe[5], u), speed: B.foe[6], yr: 0, mast: B.foe[7] } : null;
+    O.sub(foeSlot, this.wrecks[foeSlot] ?? this.foe, dt, this.wrecks[foeSlot] ? 0 : 0.35, this.wrecks[foeSlot] ? 0 : 100);
 
     this.torpedoes = [];
     for (const q of B.tp) {
@@ -82,10 +84,22 @@ export class Game {
   }
 
   sink(w, dt) {
-    if (!w.sinking) return; w.t += dt; const vy = -Math.min(7, 1.2 + w.t * 1.6); w.y += vy * dt; w.pitch += (0.42 - w.pitch) * dt * 0.35;
-    if (Math.random() < dt * 24) this.ocean.effects.bubbles(w.x + (Math.random() - 0.5) * 6, w.y, w.z + (Math.random() - 0.5) * 6, 14, 5, 4, 0.8);
-    if (this.world.sample(w.x, w.y, w.z) < 3.2) { w.sinking = false; this.ocean.effects.silt(w.x, w.y - 2, w.z, 30, 9, 12); }
+    const fx = this.ocean.effects, f = forward(w.yaw, w.pitch), along = (o) => [w.x + f[0] * o, w.y + f[1] * o, w.z + f[2] * o]; w.t += dt;
+    for (; w.blasts < DEATH.length && w.t >= DEATH[w.blasts][0]; w.blasts++) {
+      const [, o, size] = DEATH[w.blasts], [x, y, z] = along(o); this.onBoom?.({ x, y, z, s: size, glow: 0.22 });   // dimmer than a warhead, or they hide the sub
+      fx.bubbles(x, y, z, 60, 5, 9, 3);
+    }
+    // Air pours out along the hull, hardest just after the last blast, and never quite stops.
+    const rush = w.t < DEATH[2][0] ? 0.6 : Math.exp(-(w.t - DEATH[2][0]) / 3.5);
+    for (let n = dt * (5 + 55 * rush); n > 0; n--) if (Math.random() < n) { const [x, y, z] = along((Math.random() - 0.5) * 24); fx.bubbles(x, y + 1, z, 10, 3, 4, 0.9); if (Math.random() < 0.35 * rush) fx.bubbles(x, y + 2, z, 2, 2, 3, 3.4); }
+    if (!w.sinking) return;
+    const first = !w.touched, hit = sinkWreck(w, this.world, dt); w.yr += (w.list * 1.1 - w.yr) * dt * 0.3;   // the model leans with its turn rate, so this rolls her over
+    if (first && w.touched || hit > 2.5) for (const o of [-10, 0, 10]) { const [x, y, z] = along(o); if (this.world.sample(x, y, z) < 6) fx.silt(x, y - 2, z, 14, 8, 11); }
+    if (w.rest > 1.5) w.sinking = false;
   }
+
+  /** The latest radio report while it is still worth showing: { x, z, fade }. */
+  get report() { const left = this.radio ? this.radio.until - performance.now() / 1000 : 0; return left > 0 ? { ...this.radio, fade: Math.min(1, left / 8) } : null; }
 
   drag(dx, dy) { this.view.dragYaw -= dx * 0.005; this.view.dragPitch = Math.max(-0.9, Math.min(1.25, this.view.dragPitch + dy * 0.004)); this.view.idle = 0; }
   zoom(d) { this.view.dist = Math.max(20, Math.min(75, this.view.dist * (d > 0 ? 1.1 : 0.91))); }

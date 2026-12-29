@@ -1,9 +1,9 @@
 import { MAPS } from '../shared/maps.js';
-import { ORDERS, forward } from '../shared/sim.js';
+import { ORDERS, RULES, forward, mastBlock } from '../shared/sim.js';
 import { Ocean } from './gfx/ocean.js';
 import { Net } from './net.js';
 import { Game } from './game.js';
-import { Hud } from './hud.js';
+import { Hud, deg } from './hud.js';
 import { Sound } from './audio.js';
 
 const $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)];
@@ -37,7 +37,7 @@ const net = new Net({
   err({ msg }) { const was = !!game; toMenu(); $('#menuError').textContent = msg === 'gone' ? 'That game has ended.' : msg; if (was || msg === 'gone') history.replaceState(null, '', location.pathname); $('#create').disabled = $('#solo').disabled = false; $('#hostBox').hidden = false; },
   async joined(m) {
     await loadScene(m.map); if (game?.net === net && game.slot === m.slot && game.world === ocean.world) return;
-    game = new Game(ocean, net, m.slot); contacts.clear(); document.body.className = 'playing'; $('#hud').hidden = false; $('#menuError').textContent = ''; $('#create').disabled = $('#solo').disabled = false;
+    game = new Game(ocean, net, m.slot); game.onBoom = (b) => onEvent({ e: 'boom', ...b }); contacts.clear(); document.body.className = 'playing'; $('#hud').hidden = false; $('#menuError').textContent = ''; $('#create').disabled = $('#solo').disabled = false;
     $('#roomCode').textContent = m.code; history.replaceState(null, '', `?room=${m.code}`); hud.timed = []; hud.held.clear(); if (room) onRoom(room); document.activeElement?.blur();
   },
   room: onRoom,
@@ -62,10 +62,11 @@ function onRoom(m) {
   }
 }
 
+const bearing = (yaw) => String(Math.round(deg(yaw)) % 360).padStart(3, '0') + '°';
 function onEvent(e) {
   const s = game.shown, near = (o) => Math.hypot(o.x - s.x, o.y - s.y, o.z - s.z);
   switch (e.e) {
-    case 'boom': ocean.explosion(e.x, e.y, e.z, e.s); sound.boom(near(e)); break;
+    case 'boom': ocean.explosion(e.x, e.y, e.z, e.s, e.glow); sound.boom(near(e)); break;
     case 'launch': { sound.launch(); const f = forward(s.yaw, s.pitch); ocean.effects.bubbles(s.x + f[0] * 15, s.y + f[1] * 15, s.z + f[2] * 15, 90, 2, 9, 0.6); break; }
     case 'incoming': hud.say('Torpedo launch heard', 'bad', 2.5); sound.alarm(); break;
     case 'ping': ocean.ping(e.own ? 0 : 1, e.own, e.x, e.y, e.z); sound.ping(e.own); if (!e.own) hud.say('Enemy ping: they are looking for you', 'bad'); break;
@@ -73,16 +74,21 @@ function onEvent(e) {
     case 'hit': sound.hit(); hurt = 1; ocean.shake = 3; break;
     case 'scored': hud.say('Hit!', 'good', 2.5); break;
     case 'target': hud.say(`Hit! Target hull at ${e.hull}%`, 'good', 3); break;
-    case 'newtarget': game.wrecks[e.slot] = null; hud.say('New target nearby. Ping (Q) to find it.', '', 5); break;
+    case 'newtarget': game.wrecks[e.slot] = null; game.radio = null; hud.say('New target nearby. Ping (Q) to find it.', '', 5); break;
     case 'bump': sound.bump(); hurt = Math.max(hurt, 0.4); ocean.shake = Math.max(ocean.shake, 1.2); hud.say('Struck rock', 'bad', 2); break;
     case 'rammed': sound.hit(); hurt = Math.max(hurt, 0.6); ocean.shake = Math.max(ocean.shake, 2); hud.say('Collision!', 'bad', 2); break;
     case 'aground': sound.sand(); ocean.shake = 1; ocean.effects.silt(s.x, s.y - 3, s.z, 26, 6, 10, [0.7, 0.62, 0.45]); break;
     case 'afloat': sound.sand(); hud.say('Free of the sand', 'good'); break;
+    case 'mastup': sound.mast(true); hud.say(`Mast up. Hold for ${RULES.mastTime} seconds`, '', 3.5); break;
+    case 'mastdown': sound.mast(false); if (e.why === 'deep' || e.why === 'fast') hud.say(`Mast lowered: too ${e.why}`, '', 3); break;
+    case 'enemymast': sound.radio(); hud.say(`Enemy radio mast up, bearing ${bearing(e.b)}`, 'bad', 4); break;
+    case 'radio': sound.radio(); if (e.none) { hud.say('Radio: no enemy reported', '', 4); break; }
+      game.radio = { x: e.x, z: e.z, until: performance.now() / 1000 + RULES.radioShow }; hud.say(`Radio: enemy near bearing ${bearing(Math.atan2(e.x - s.x, e.z - s.z))}, about ${Math.round(Math.hypot(e.x - s.x, e.z - s.z) / 50) * 50} m`, 'good', 7); break;
     case 'minelaid': sound.burst(300, 90, 0.4, 0.3); break;
     case 'decoy': sound.burst(2600, 700, 1.4, 0.2); break;
     case 'supply': sound.supply(); hud.say('Supplies aboard: hull repaired, weapons restocked', 'good', 3.5); break;
     case 'sweep': sound.klaxon(); hud.say('Both submarines revealed', '', 3); break;
-    case 'sunk': game.onSunk(e); if (room?.phase === 'practice' && e.slot !== game.slot) hud.say('Target destroyed', 'good', 4); else if (['waiting', 'practice'].includes(room?.phase)) hud.say('Your sub was lost. A new one is ready.', '', 4); break;
+    case 'sunk': game.onSunk(e); sound.creak(); if (room?.phase === 'practice' && e.slot !== game.slot) hud.say('Target destroyed', 'good', 4); else if (['waiting', 'practice'].includes(room?.phase)) hud.say('Your sub was lost. A new one is ready.', '', 4); break;
   }
 }
 
@@ -104,13 +110,15 @@ const acts = {
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-act],[data-open]'); if (!b) return; if (b.dataset.act) acts[b.dataset.act](); else { $('#pause').close(); $('#' + b.dataset.open).showModal(); } b.blur(); });
 
 // ---- controls --------------------------------------------------------------------------
-const HELD = ['KeyA', 'KeyD', 'KeyR', 'KeyF', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'], ACTION = { Space: 'fire', KeyQ: 'ping', KeyE: 'mine', KeyX: 'decoy' };
+const HELD = ['KeyA', 'KeyD', 'KeyR', 'KeyF', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'], ACTION = { Space: 'fire', KeyQ: 'ping', KeyE: 'mine', KeyX: 'decoy', KeyC: 'mast' };
 addEventListener('keydown', (e) => {
   if (!game || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('dialog[open]')) return;
   if (HELD.includes(e.code)) { game.keys.add(e.code); e.preventDefault(); return; }
   if (e.repeat) { if (e.code === 'Space') e.preventDefault(); return; }
   if (e.code === 'KeyW') game.order = Math.min(ORDERS.length - 1, game.order + 1); else if (e.code === 'KeyS') game.order = Math.max(0, game.order - 1);
-  else if (ACTION[e.code]) { if (e.code === 'Space' && document.activeElement?.tagName === 'BUTTON') return; e.preventDefault(); net.send({ t: ACTION[e.code] }); if (e.code === 'Space' && !game.latest?.tubes.includes(0)) hud.say(game.latest?.tubes.every((t) => t < 0) ? 'No torpedoes left. Find supplies.' : 'Reloading', '', 1.5); }
+  else if (ACTION[e.code]) { if (e.code === 'Space' && document.activeElement?.tagName === 'BUTTON') return; e.preventDefault(); net.send({ t: ACTION[e.code] });
+    if (e.code === 'KeyC' && game.latest && !game.latest.mast[0]) { const block = mastBlock(game.shown), wait = Math.ceil(game.latest.mast[2]); if (block) hud.say(block === 'deep' ? `Mast: rise to ${RULES.mastDepth} m first` : 'Mast: slow to Silent first', '', 2.5); else if (wait) hud.say(`Mast ready in ${wait} s`, '', 1.5); }
+    if (e.code === 'Space' && !game.latest?.tubes.includes(0)) hud.say(game.latest?.tubes.every((t) => t < 0) ? 'No torpedoes left. Find supplies.' : 'Reloading', '', 1.5); }
   else if (e.code === 'KeyL') game.lamp = !game.lamp; else if (e.code === 'KeyM') $('#chart').hidden = !$('#chart').hidden; else if (e.code === 'KeyH') $('#help').showModal();
   else if (e.code === 'Escape') { if (!$('#chart').hidden) $('#chart').hidden = true; else $('#pause').showModal(); e.preventDefault(); }
 });

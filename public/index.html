@@ -47,6 +47,7 @@
       <li data-key="ping"><kbd>Q</kbd><span>Ping</span><div class="state"></div></li>
       <li data-key="mine"><kbd>E</kbd><span>Mine</span><div class="state"></div></li>
       <li data-key="decoy"><kbd>X</kbd><span>Decoy</span><div class="state"></div></li>
+      <li data-key="mast"><kbd>C</kbd><span>Mast</span><div class="state"></div></li>
     </ul>
   </div>
   <canvas id="scope" width="480" height="480" aria-label="Sonar"></canvas>
@@ -65,7 +66,7 @@
 </div>
 <div id="banner" hidden><h2></h2><p></p></div>
 <div id="result" class="card" hidden><h2></h2><p></p><table></table><div class="row"><button id="rematch" class="main">Rematch</button><button data-act="leave">Leave</button></div></div>
-<div id="chart" class="card" hidden><canvas width="1100" height="1100"></canvas><p class="quiet">Gold banks are sandbars, dashed lines are caves, green marks are supplies. Close with <kbd>M</kbd></p></div>
+<div id="chart" class="card" hidden><canvas width="1100" height="1100"></canvas><p class="quiet">Gold: sandbars. Dashed lines: caves. Green: supplies. Red circle: radio report. Close with <kbd>M</kbd></p></div>
 <dialog id="pause"><h2>Game menu</h2><p class="quiet">The match keeps running.</p><button data-act="resume" class="main">Back to the helm</button><button data-open="help">How to play</button><button data-act="quality"></button><button data-act="sound"></button><button data-act="leave">Leave game</button></dialog>
 <dialog id="help">
   <h2>How to play</h2>
@@ -78,6 +79,7 @@
       <dt><kbd>Q</kbd></dt><dd>Active sonar ping</dd>
       <dt><kbd>E</kbd></dt><dd>Lay a mine behind you</dd>
       <dt><kbd>X</kbd></dt><dd>Drop a decoy</dd>
+      <dt><kbd>C</kbd></dt><dd>Raise or lower the radio mast</dd>
       <dt><kbd>L</kbd> <kbd>M</kbd></dt><dd>Lamp, chart</dd>
       <dt>Mouse</dt><dd>Drag to look around, wheel to zoom</dd>
     </dl>
@@ -88,6 +90,7 @@
       <li><b>Get close to fire.</b> Torpedoes take about four seconds per 100 m and run for 40 seconds. Up close they rarely miss. From far off, a target has time to turn away or drop a decoy.</li>
       <li><b>Hide.</b> Rock blocks sound, coral blurs it, and so does the cold layer at 105 m.</li>
       <li><b>A ping finds them, and tells them where you are.</b> It also shows hidden mines.</li>
+      <li><b>The radio mast reports roughly where they are.</b> Hold it up for 10 seconds, at 10 m or shallower and no faster than Silent. They get your bearing the whole time.</li>
       <li><b>Sandbars hold you fast.</b> If you run aground, go full astern and rise (<kbd>↓</kbd>). It's loud.</li>
       <li><b>Below 255 m the sea crushes your hull.</b></li>
       <li><b>Supplies</b> in caves and on reefs repair the hull and refill weapons.</li>

@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { THERMOCLINE, CRUSH } from '../shared/world.js';
-import { DT, RULES, MOTION, MAX_SPEED, HALF_LENGTH as L, newSub, stepSub, forward, engineNoise, wrapAngle } from '../shared/sim.js';
+import { DT, RULES, MOTION, MAX_SPEED, HALF_LENGTH as L, mastBlock, newSub, stepSub, forward, engineNoise, wrapAngle } from '../shared/sim.js';
 
 const GRACE = 45;                 // seconds a dropped player has to come back
 // 28 m/s is about 54 knots, as real ones run; a sub at flank does 30.
@@ -115,7 +115,7 @@ export class Room {
     const spawn = this.world.spawns[(p.slot + this.round) % 2];
     Object.assign(p, {
       sub: newSub(spawn), input: { o: 1, r: 0, v: 0 }, seq: p.seq ?? 0, hull: 100, tubes: Array(RULES.tubes).fill(0), reserve: RULES.reserve,
-      mines: RULES.mines, decoys: RULES.decoys, pingWait: 0, burst: 0, exposed: 0, mineSight: 0, bump: 0, bearing: null, heard: new Map(), fireWait: 0,
+      mines: RULES.mines, decoys: RULES.decoys, pingWait: 0, burst: 0, exposed: 0, mineSight: 0, bump: 0, bearing: null, heard: new Map(), fireWait: 0, mastUp: false, mastTime: 0, mastWait: 0,
     });
   }
 
@@ -170,7 +170,7 @@ export class Room {
         if (Number.isSafeInteger(m.s)) p.seq = m.s;
         break;
       }
-      case 'fire': case 'mine': case 'decoy': case 'ping':
+      case 'fire': case 'mine': case 'decoy': case 'ping': case 'mast':
         if (['play', 'waiting', 'practice'].includes(this.phase)) this[m.t](p);
         break;
       case 'rematch':
@@ -236,6 +236,27 @@ export class Room {
       q.exposed = Math.max(q.exposed, 4);
       this.tell(p, { t: 'ev', e: 'echo', d: Math.round(d) });
     }
+  }
+
+  /** Raises or lowers the radio mast. While it is up, the enemy has a bearing on it. */
+  mast(p) {
+    if (p.mastUp) { this.lowerMast(p, 'ordered'); return; }
+    if (p.hull <= 0 || p.mastWait > 0 || mastBlock(p.sub)) return;
+    p.mastUp = true; p.mastTime = 0; this.tell(p, { t: 'ev', e: 'mastup' });
+    const q = this.foe(p); if (q) this.tell(q, { t: 'ev', e: 'enemymast', b: r2(Math.atan2(p.sub.x - q.sub.x, p.sub.z - q.sub.z) + (this.random() - 0.5) * 0.3) });
+  }
+
+  lowerMast(p, why, wait = 3) { p.mastUp = false; p.mastTime = 0; p.mastWait = wait; this.tell(p, { t: 'ev', e: 'mastdown', why }); }
+
+  stepMast(p, dt) {
+    p.mastWait = Math.max(0, p.mastWait - dt); if (!p.mastUp) return;
+    const block = this.phase === 'roundEnd' ? 'ordered' : mastBlock(p.sub); if (block) { this.lowerMast(p, block); return; }
+    if ((p.mastTime += dt) < RULES.mastTime) return;
+    const q = this.foe(p); this.lowerMast(p, 'done', RULES.mastCooldown);
+    if (!q || q.hull <= 0) { this.tell(p, { t: 'ev', e: 'radio', none: 1 }); return; }
+    // Only a rough position leaves the server, so the exact one can't be dug out of the message.
+    const a = this.random() * Math.PI * 2, off = Math.sqrt(this.random()) * RULES.radioError;
+    this.tell(p, { t: 'ev', e: 'radio', x: Math.round(q.sub.x + Math.cos(a) * off), z: Math.round(q.sub.z + Math.sin(a) * off) });
   }
 
   // ---- simulation --------------------------------------------------------------
@@ -304,6 +325,7 @@ export class Room {
     if (wasStuck && p.sub.stuck === 0) this.tell(p, { t: 'ev', e: 'afloat' });
     for (const k of ['pingWait', 'exposed', 'mineSight', 'bump', 'fireWait']) p[k] = Math.max(0, p[k] - dt);
     p.burst = Math.max(0, p.burst - dt * 0.2);
+    this.stepMast(p, dt);
     p.tubes = p.tubes.map((t) => (t > 0 ? Math.max(0, t - dt) : t));
     if (impact > 3 && p.bump === 0) {
       p.bump = 1; p.burst = Math.max(p.burst, 0.4);
@@ -418,8 +440,8 @@ export class Room {
 
   senses(p) {
     const q = this.foe(p), out = [], now = this.time;
-    const hear = (src, id, noise, exposed) => {
-      const strength = this.signal(p, src, noise);
+    const hear = (src, id, noise, exposed, least = 0) => {
+      const strength = Math.max(least, this.signal(p, src, noise));
       let h = p.heard.get(id);
       if (!h) p.heard.set(id, (h = { next: 0 }));
       h.stamp = now;
@@ -433,7 +455,7 @@ export class Room {
       }
       out.push({ id, q: r2(Math.min(3, strength)), b: r2(h.brg), ...(h.at ?? {}) });
     };
-    if (q && q.hull > 0) hear(q.sub, q.contactId, this.noise(q), q.exposed > 0);
+    if (q && q.hull > 0) hear(q.sub, q.contactId, this.noise(q), q.exposed > 0, q.mastUp ? 1.05 : 0);
     for (const d of this.decoys) if (d.owner !== p.slot) hear(d, d.contactId, 0.8, false);
     for (const [id, h] of p.heard) if (h.stamp !== now) p.heard.delete(id);
     return out;
@@ -455,14 +477,14 @@ export class Room {
     const msg = {
       t: 's', k: this.tick, a: p.seq, ph: this.phase, tm: r2(this.timer),
       me: { ...Object.fromEntries(MOTION.map((k) => [k, r4(s[k])])), stuck: r2(s.stuck), free: r2(s.free) },
-      hull: r2(p.hull), tubes: p.tubes.map(r2), res: p.reserve, mines: p.mines, decoys: p.decoys, noise: r2(this.noise(p)), pw: r2(p.pingWait),
+      hull: r2(p.hull), tubes: p.tubes.map(r2), res: p.reserve, mines: p.mines, decoys: p.decoys, noise: r2(this.noise(p)), pw: r2(p.pingWait), mast: [p.mastUp ? 1 : 0, r2(p.mastTime), r2(p.mastWait)],
       c: this.senses(p),
       tp: this.torpedoes.filter((t) => t.owner === p.slot || dist(t, s) < 360).map((t) => [...pose(t), t.owner === p.slot ? 1 : 0, t.hot ? 1 : 0]),
       mn: this.mines.filter((m) => m.owner === p.slot || this.visible(p, m, p.mineSight > 0 ? 330 : 120)).map(spot),
       dc: this.decoys.filter((d) => d.owner === p.slot || this.visible(p, d, 150)).map(spot),
       cr: this.crates.map((c) => (c.wait > 0 ? 0 : 1)),
     };
-    if (q && q.hull > 0 && this.visible(p, q.sub)) msg.foe = [q.slot, r2(q.sub.x), r2(q.sub.y), r2(q.sub.z), r4(q.sub.yaw), r4(q.sub.pitch), r2(q.sub.speed)];
+    if (q && q.hull > 0 && this.visible(p, q.sub)) msg.foe = [q.slot, r2(q.sub.x), r2(q.sub.y), r2(q.sub.z), r4(q.sub.yaw), r4(q.sub.pitch), r2(q.sub.speed), q.mastUp ? 1 : 0];
     return msg;
   }
 }

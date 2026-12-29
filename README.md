@@ -1,7 +1,7 @@
 # SubHunt
 
 A two-player online submarine duel in 3D, played in the browser. Reefs, sandbars, trenches, caves and seamounts
-to hide in; sonar, torpedoes, mines and decoys to hunt with.
+to hide in; sonar, a radio mast, torpedoes, mines and decoys to hunt with.
 
 ## Play on this computer or your home network
 

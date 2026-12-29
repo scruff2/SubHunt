@@ -89,8 +89,8 @@ export class Ocean {
   clearProps() { for (const p of this.props.values()) p.removeFromParent(); this.props.clear(); }
 
   flash(x, y, z, power, color, fade = 3) { const f = this.flashes.slice(0, 3).reduce((a, b) => (a.power < b.power ? a : b)); f.l.position.set(x, y, z); f.l.color.set(...color); f.power = power; f.fade = fade; }
-  explosion(x, y, z, size) {
-    const k = size / 27; this.effects.explosion(x, y, z, k); this.flash(x, y, z, 26000 * k, [1, 0.62, 0.3], 4.5);
+  explosion(x, y, z, size, glow = 1) {
+    const k = size / 27; this.effects.explosion(x, y, z, k, glow); this.flash(x, y, z, 26000 * k * glow, [1, 0.62, 0.3], 4.5);
     const d = this.camera.position.distanceTo({ x, y, z }); this.shake = Math.max(this.shake, 2.6 * k * Math.exp(-d / 85));
   }
   ping(slot, own, x, y, z) { U.uPing.value[slot].set(x, y, z, 0); U.uPingCol.value[slot].set(...(own ? [0.3, 1, 0.75] : [1, 0.4, 0.16])); }

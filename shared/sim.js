@@ -20,7 +20,12 @@ const HULL_POINTS = [1, 0.6, 0.2, -0.2, -0.6, -1].map((k) => k * HALF_LENGTH);
 export const RULES = {
   tubes: 2, reserve: 6, reload: 6, mines: 3, decoys: 2, pingCooldown: 8,
   roundTime: 360, sweepTime: 75, sweepEvery: 15, winsNeeded: 2, maxRounds: 5,
+  mastDepth: 10, mastSpeed: 4, mastTime: 10, mastCooldown: 20,   // metres, m/s, seconds up for a report, seconds between
+  radioError: 60, radioRadius: 80, radioShow: 25,                // how far off the report can be, the circle drawn, seconds shown
 };
+
+/** Why the radio mast can't be up: 'deep', 'fast', or null when it can. */
+export const mastBlock = (s) => (-s.y > RULES.mastDepth + 0.5 ? 'deep' : Math.abs(s.speed) > RULES.mastSpeed ? 'fast' : null);
 
 /**
  * How the boat handles. She is heavy: the rudder and planes take time to move, the hull takes
@@ -111,6 +116,37 @@ export function stepSub(s, input, world, dt = DT) {
   s.x = Math.max(-LIMIT, Math.min(LIMIT, s.x));
   s.z = Math.max(-LIMIT, Math.min(LIMIT, s.z));
   return impact;
+}
+
+// Points along a wreck, bow to stern, with the hull's reach around each; the tail fins stick out further.
+export const WRECK_POINTS = [[12.4, 2.3], [8.3, 2.3], [4.1, 2.3], [0, 2.3], [-4.1, 2.3], [-8.3, 2.4], [-12.2, 3]];
+
+/**
+ * Sinks a wreck for a moment: { x, y, z, yaw, pitch, v: [x, y, z], rest }. The whole hull meets the
+ * ground, so she noses in, tips to match the slope, slides and comes to rest. Returns how hard she touched.
+ */
+export function sinkWreck(w, world, dt) {
+  let touch = 0;
+  for (let left = Math.min(dt, 0.2); left > 1e-6; left -= 1 / 60) {
+    const h = Math.min(left, 1 / 60), v = w.v, from = [w.x, w.y, w.z, w.pitch, w.yaw]; let held = false;
+    v[1] = Math.max(-6, v[1] - 1.1 * h); w.x += v[0] * h; w.y += v[1] * h; w.z += v[2] * h;
+    if (!w.touched) w.pitch += (0.42 * (w.nose ?? 1) - w.pitch) * 0.3 * h;
+    for (let pass = 0; pass < 6; pass++) for (const [o, reach] of WRECK_POINTS) {
+      const f = forward(w.yaw, w.pitch), px = w.x + f[0] * o, py = w.y + f[1] * o, pz = w.z + f[2] * o, gap = reach - world.sample(px, py, pz); if (gap <= 0) continue;
+      world.normal(px, py, pz, n); held = true;
+      // Share the push between moving the hull and turning it about its middle, as its weight would.
+      const sp = Math.sin(w.pitch), cp = Math.cos(w.pitch), sy = Math.sin(w.yaw), cy = Math.cos(w.yaw), up = o * (-sy * sp * n[0] + cp * n[1] - cy * sp * n[2]), side = o * cp * (cy * n[0] - sy * n[2]), TURN = 1 / 70;
+      const push = Math.min(gap, 0.6) / (1 + (up * up + side * side) * TURN); w.x += n[0] * push; w.y += n[1] * push; w.z += n[2] * push;
+      w.pitch = Math.max(-1.1, Math.min(1.1, w.pitch + up * push * TURN)); w.yaw += side * push * TURN;
+      const into = v[0] * n[0] + v[1] * n[1] + v[2] * n[2]; if (into < 0) { touch = Math.max(touch, -into); for (let k = 0; k < 3; k++) v[k] -= n[k] * into; }
+    }
+    if (!held) continue;
+    // Mud and rock drag on her, more the longer she grinds along.
+    w.touched = true; w.grip = (w.grip ?? 0) + h; for (let k = 0; k < 3; k++) v[k] *= Math.exp(-(1.6 + 0.6 * w.grip) * h);
+    const moved = Math.hypot(w.x - from[0], w.y - from[1], w.z - from[2]) + 12 * (Math.abs(w.pitch - from[3]) + Math.abs(w.yaw - from[4]));
+    w.rest = moved < 0.35 * h ? (w.rest ?? 0) + h : 0;
+  }
+  return touch;
 }
 
 /** The heading the bow will settle on if the wheel is let go now. */

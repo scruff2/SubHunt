@@ -42,6 +42,8 @@ export class Sound {
   alarm() { this.tone(740, 740, 0.13, 0.11, 'square', 0.15); this.tone(590, 590, 0.13, 0.11, 'square', 0.15, 0.16); }
   creak() { this.tone(70 + Math.random() * 60, 48 + Math.random() * 30, 1.3, 0.16, 'sawtooth', 1.2); }
   contact() { this.tone(520, 520, 0.09, 0.09, 'sine', 0.5); }
+  mast(up) { this.tone(up ? 90 : 130, up ? 130 : 90, 0.9, 0.12, 'triangle', 0.3); }
+  radio() { [880, 880, 1175, 880].forEach((f, i) => this.tone(f, f, 0.07, 0.09, 'sine', 0.2, i * 0.13)); }
   supply() { [392, 523, 659].forEach((f, i) => this.tone(f, f, 0.35, 0.1, 'triangle', 0.5, i * 0.1)); }
   klaxon() { for (let i = 0; i < 2; i++) this.tone(310, 420, 0.42, 0.13, 'sawtooth', 0.4, i * 0.55); }
 }

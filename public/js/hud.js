@@ -1,10 +1,10 @@
 // Instruments: compass, sonar scope, gauges, alerts and the chart.
-import { ORDERS, RULES, settledYaw, stoppingDistance, forward } from '../shared/sim.js';
+import { ORDERS, RULES, settledYaw, stoppingDistance, forward, mastBlock } from '../shared/sim.js';
 import { HALF, CRUSH } from '../shared/world.js';
 
 const $ = (s) => document.querySelector(s);
 const FACE = 'Bahnschrift, "DIN Alternate", "Roboto Condensed", sans-serif';
-const deg = (yaw) => ((-yaw * 180) / Math.PI % 360 + 360) % 360;       // compass bearing from a world angle
+export const deg = (yaw) => ((-yaw * 180) / Math.PI % 360 + 360) % 360;       // compass bearing from a world angle
 const RANGE = 300, GRID = 96;
 
 export class Hud {
@@ -49,7 +49,9 @@ export class Hud {
     m.tubes.forEach((t, i) => { const el = $('.tubes').children[i]; el.className = t === 0 ? 'full' : ''; el.firstChild.style.width = (t < 0 ? 0 : 100 * (1 - t / RULES.reload)) + '%'; });
     $('.tubes span').textContent = `+${m.res}`; const p = $('[data-key=ping] .state i'); p.className = m.pw ? '' : 'full'; p.firstChild.style.width = 100 * (1 - m.pw / RULES.pingCooldown) + '%';
     $('[data-key=mine] .state').textContent = `${m.mines} left`; $('[data-key=decoy] .state').textContent = `${m.decoys} left`;
-    for (const [k, off] of [['fire', !m.tubes.includes(0)], ['ping', m.pw > 0], ['mine', !m.mines], ['decoy', !m.decoys]]) $(`[data-key=${k}]`).classList.toggle('off', off);
+    const [up, held, wait] = m.mast, block = mastBlock(s), mast = $('[data-key=mast] .state'), label = up ? '<i><b></b></i>' : wait > 0 ? `Wait ${Math.ceil(wait)} s` : block === 'deep' ? 'Too deep' : block === 'fast' ? 'Too fast' : 'Ready';
+    if (this.mastText !== label) mast.innerHTML = this.mastText = label; if (up) mast.querySelector('b').style.width = 100 * held / RULES.mastTime + '%';
+    for (const [k, off] of [['mast', !up && (wait > 0 || !!block)], ['fire', !m.tubes.includes(0)], ['ping', m.pw > 0], ['mine', !m.mines], ['decoy', !m.decoys]]) $(`[data-key=${k}]`).classList.toggle('off', off);
     const c = $('#clock'); c.hidden = m.ph !== 'play'; const t = Math.max(0, Math.ceil(m.tm)); c.textContent = `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; c.className = t <= RULES.sweepTime ? 'late' : '';
   }
 
@@ -61,6 +63,7 @@ export class Hud {
     }
     const pin = (yaw, color, label) => { let d = deg(yaw) - head; d -= 360 * Math.round(d / 360); const off = Math.abs(d) > 63, x = W / 2 + Math.max(-63, Math.min(63, d)) * px; g.globalAlpha = 1; g.fillStyle = color; g.beginPath(); if (off) { const k = Math.sign(d); g.moveTo(x + k * 14, 26); g.lineTo(x - k * 6, 12); g.lineTo(x - k * 6, 40); } else { g.moveTo(x, 44); g.lineTo(x - 13, 20); g.lineTo(x + 13, 20); } g.fill(); g.font = `600 22px ${FACE}`; if (!off) g.fillText(label, x, 15); };
     for (const c of m.c) pin(c.x === undefined ? c.b : Math.atan2(c.x - s.x, c.z - s.z), '#ff8a5c', c.id);
+    const radio = game.report; if (radio) pin(Math.atan2(radio.x - s.x, radio.z - s.z), '#ffc9a8', 'Radio');
     for (const t of game.torpedoes ?? []) if (!t.mine) pin(Math.atan2(t.x - s.x, t.z - s.z), '#ff3b1f', '!');
     // Where the bow will come to rest if the rudder is released now.
     let swing = deg(settledYaw(s)) - head; swing -= 360 * Math.round(swing / 360); g.globalAlpha = 1;
@@ -81,6 +84,10 @@ export class Hud {
     const at = (x, z) => { const dx = x - s.x, dz = z - s.z; return [C + ((dx * rx + dz * rz) / RANGE) * R, C - ((dx * fx + dz * fz) / RANGE) * R]; }, rim = (x, y) => { const d = Math.hypot(x - C, y - C), k = d > R - 14 ? (R - 14) / d : 1; return [C + (x - C) * k, C + (y - C) * k]; };
     const dot = (x, z, r, color, ring) => { const [a, b] = rim(...at(x, z)); g.beginPath(); g.arc(a, b, r, 0, 7); if (ring) { g.strokeStyle = color; g.lineWidth = 4; g.stroke(); } else { g.fillStyle = color; g.fill(); } return [a, b]; };
     w.crates.forEach((c, i) => { if (m.cr[i] && Math.hypot(c.x - s.x, c.z - s.z) < RANGE) dot(c.x, c.z, 6, '#8fe3bd'); }); for (const q of m.mn) dot(q[1], q[3], 6, q[4] ? '#8fe3bd' : '#ff3b1f', true); for (const q of m.dc) dot(q[1], q[3], 5, '#ece7d8', true);
+    const radio = game.report; if (radio) {
+      const [a, b] = at(radio.x, radio.z), r = (RULES.radioRadius / RANGE) * R; g.globalAlpha = radio.fade; g.fillStyle = 'rgba(255,138,92,.2)'; g.strokeStyle = '#ff8a5c'; g.lineWidth = 3; g.setLineDash([9, 7]); g.beginPath(); g.arc(a, b, r, 0, 7); g.fill(); g.stroke(); g.setLineDash([]);
+      if (Math.hypot(a - C, b - C) > R + r) dot(radio.x, radio.z, 8, '#ff8a5c', true); g.globalAlpha = 1;
+    }
     g.font = `600 22px ${FACE}`; g.textAlign = 'left';
     for (const c of m.c) {
       if (c.x === undefined) { const rel = Math.atan2(Math.sin(c.b) * rx + Math.cos(c.b) * rz, Math.sin(c.b) * fx + Math.cos(c.b) * fz); g.fillStyle = `rgba(255,138,92,${0.16 + 0.16 * c.q})`; g.beginPath(); g.moveTo(C, C); g.arc(C, C, R, rel - Math.PI / 2 - 0.15, rel - Math.PI / 2 + 0.15); g.fill(); }
@@ -126,6 +133,7 @@ export class Hud {
     }
     g.drawImage(this.sheet, 0, 0); const P = (x, z) => [((HALF - x) / (2 * HALF)) * S, ((HALF - z) / (2 * HALF)) * S], m = game.latest; g.lineWidth = 3; g.strokeStyle = '#04141c';
     const disc = (x, z, r, c) => { g.beginPath(); g.arc(...P(x, z), r, 0, 7); g.fillStyle = c; g.fill(); g.stroke(); }; w.crates.forEach((c, i) => m.cr[i] && disc(c.x, c.z, 9, '#6df0ae')); for (const c of m.c) if (c.x !== undefined) disc(c.x, c.z, 12, '#ff5a3c');
+    const radio = game.report; if (radio) { g.save(); g.globalAlpha = radio.fade; g.fillStyle = 'rgba(255,90,60,.28)'; g.strokeStyle = '#ff5a3c'; g.lineWidth = 4; g.setLineDash([12, 9]); g.beginPath(); g.arc(...P(radio.x, radio.z), (RULES.radioRadius / (2 * HALF)) * S, 0, 7); g.fill(); g.stroke(); g.restore(); }
     for (const q of m.mn) disc(q[1], q[3], 6, q[4] ? '#eda83a' : '#ff3b1f'); g.save(); g.translate(...P(s.x, s.z)); g.rotate(-s.yaw); g.beginPath(); g.moveTo(0, -22); g.lineTo(13, 16); g.lineTo(0, 8); g.lineTo(-13, 16); g.closePath(); g.fillStyle = '#fff'; g.fill(); g.stroke(); g.restore();
   }
 }

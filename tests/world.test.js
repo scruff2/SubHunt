@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { World } from '../shared/world.js';
 import { MAPS } from '../shared/maps.js';
-import { newSub, stepSub, DT, HULL_RADIUS } from '../shared/sim.js';
+import { newSub, stepSub, sinkWreck, WRECK_POINTS, forward, DT, HULL_RADIUS } from '../shared/sim.js';
 
 const worlds = MAPS.map((_, i) => new World(i));
 
@@ -67,4 +67,20 @@ test('a sub driven blindly at full speed never ends up inside rock', () => {
       }
     }
   }
+});
+
+test('a sinking wreck never passes through rock or sand, and comes to rest', () => {
+  let worst = 0, slow = 0, drops = 0, tilt = 0;
+  for (const w of worlds) {
+    let seed = 7; const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for (let made = 0; made < 120;) {
+      const s = { x: rand() * 900 - 450, y: -8 - rand() * 180, z: rand() * 900 - 450, yaw: rand() * 6.28, pitch: 0, v: [0, -0.8, 0], nose: rand() < 0.5 ? -1 : 1 };
+      const reach = () => { const f = forward(s.yaw, s.pitch); return Math.min(...WRECK_POINTS.map(([o, r]) => w.sample(s.x + f[0] * o, s.y + f[1] * o, s.z + f[2] * o) - r)); };
+      if (reach() < 0.5) continue; made++; drops++;
+      let t = 0; for (; t < 90 && !(s.rest > 1.5); t += 1 / 30) { sinkWreck(s, w, 1 / 30); worst = Math.min(worst, reach()); }
+      if (t >= 90) slow++; tilt = Math.max(tilt, Math.abs(s.pitch)); assert.ok([s.x, s.y, s.z, s.yaw, s.pitch].every(Number.isFinite));
+    }
+  }
+  if (process.env.SHOW) console.log({ worst, slow, drops, tilt });
+  assert.ok(worst > -0.5, `sank ${-worst} m into the ground`); assert.ok(slow <= drops * 0.03, `${slow} of ${drops} never settled`); assert.ok(tilt > 0.2, 'tips to match slopes');
 });

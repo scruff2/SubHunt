@@ -64,8 +64,8 @@ export class Effects {
   silt(x, y, z, count, size, speed, tint = [0.5, 0.44, 0.34]) {
     for (let i = 0; i < count; i++) this.emit({ kind: 1, x, y, z, vx: (Math.random() - 0.5) * speed, vy: (Math.random() - 0.25) * speed * 0.8, vz: (Math.random() - 0.5) * speed, size: size * (0.5 + Math.random()), grow: size * 0.5, life: 3 + Math.random() * 4, rise: 0.1, drag: 1.1, a: 0.28, r: tint[0], g: tint[1], b: tint[2] });
   }
-  explosion(x, y, z, k) {
-    for (let i = 0; i < 26; i++) { const v = 13 * k; this.emit({ kind: 2, x, y, z, vx: (Math.random() - 0.5) * v, vy: (Math.random() - 0.5) * v, vz: (Math.random() - 0.5) * v, size: (3 + Math.random() * 6) * k, grow: 9 * k, life: 0.22 + Math.random() * 0.4, rise: 1, drag: 4, a: 0.8, r: 5, g: 2.3, b: 0.8 }); }
+  explosion(x, y, z, k, glow = 1) {
+    for (let i = 0; i < 26; i++) { const v = 13 * k; this.emit({ kind: 2, x, y, z, vx: (Math.random() - 0.5) * v, vy: (Math.random() - 0.5) * v, vz: (Math.random() - 0.5) * v, size: (3 + Math.random() * 6) * k, grow: 9 * k, life: 0.22 + Math.random() * 0.4, rise: 1, drag: 4, a: 0.8 * Math.sqrt(glow), r: 5, g: 2.3, b: 0.8 }); }
     this.silt(x, y, z, 34, 7 * k, 26 * k, [0.42, 0.42, 0.4]); this.bubbles(x, y, z, 330, 5 * k, 46 * k, 0.55 * k); this.bubbles(x, y, z, 70, 7 * k, 20 * k, 1.7 * k);
   }
 

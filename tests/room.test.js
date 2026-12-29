@@ -148,6 +148,22 @@ test('practice: a still, harmless target near the bow, replaced after it is sunk
   }
 });
 
+test('radio mast: needs shallow and slow, takes 10 s, gives a rough position and shows the enemy a bearing', async () => {
+  const d = duel(); await run(d.room, 4.2); const A = d.a, B = d.b, put = (s, x, z, y) => { Object.assign(s, newSub({ x, y, z, yaw: 0 })); };
+  const [p, q] = world.spawns, top = -9; put(B.sub, q.x, q.z, q.y); B.input.o = 1;
+  put(A.sub, p.x, p.z, -40); d.room.handle(A, { t: 'mast' }); assert.equal(A.mastUp, false, 'too deep');
+  put(A.sub, p.x, p.z, top); A.sub.speed = ORDERS[4].speed; d.room.handle(A, { t: 'mast' }); assert.equal(A.mastUp, false, 'too fast');
+  A.sub.speed = 0; await run(d.room, 0.2); assert.equal(d.last(1).c.length, 0, 'B hears nothing at first');
+  d.room.handle(A, { t: 'mast' }); assert.equal(A.mastUp, true); assert.equal(d.events(1, 'enemymast').length, 1);
+  await run(d.room, 1.5); const c = d.last(1).c[0], real = Math.atan2(A.sub.x - B.sub.x, A.sub.z - B.sub.z);
+  assert.ok(c && c.x === undefined, 'a bearing, never a position'); assert.ok(Math.abs(Math.sin((c.b - real) / 2)) < 0.1);
+  await run(d.room, 7.5); assert.equal(d.events(0, 'radio').length, 0); await run(d.room, 1.5);
+  const [r] = d.events(0, 'radio'), miss = Math.hypot(r.x - B.sub.x, r.z - B.sub.z); assert.ok(miss <= RULES.radioRadius, `${miss}`); assert.ok(!('y' in r));
+  assert.equal(A.mastUp, false); d.room.handle(A, { t: 'mast' }); assert.equal(A.mastUp, false, 'cools down'); await run(d.room, 1.5); assert.equal(d.last(1).c.length, 0, 'bearing is gone');
+  await run(d.room, 19); d.room.handle(A, { t: 'mast' }); assert.equal(A.mastUp, true); A.sub.speed = 8; await run(d.room, 0.1);
+  assert.equal(A.mastUp, false, 'speeding up lowers it'); assert.equal(d.events(0, 'mastdown').at(-1).why, 'fast'); assert.equal(d.events(0, 'radio').length, 1);
+});
+
 test('junk input is harmless', async () => {
   const d = duel(); await run(d.room, 4.2);
   for (const m of [{ t: 'in' }, { t: 'in', o: 1e9, r: 'x', v: NaN, s: {} }, { t: 'constructor' }, { t: '__proto__' }, {}, { t: 'in', o: -5, r: null }]) d.room.handle(d.a, m);

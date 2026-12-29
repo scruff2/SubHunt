@@ -5,6 +5,13 @@ to hide in; sonar, a radio mast, torpedoes, mines and decoys to hunt with.
 
 **Play it at [buracao.com/subhunt](https://buracao.com/subhunt/).** Nothing to install.
 
+![A submarine passing over a coral reef with its headlamp on](docs/images/reef.jpg)
+
+| | |
+| --- | --- |
+| ![A sinking submarine lit by an explosion, pouring out bubbles](docs/images/sinking.jpg) A kill over the reef | ![A submarine coming out of a dark cave, lamps lit](docs/images/cave.jpg) Out of a cave |
+| ![A submarine leaving a rock passage for open water](docs/images/tunnel.jpg) Slipping out to open water | ![The game screen after a sonar ping, with two enemies marked](docs/images/play.jpg) Two contacts after a ping |
+
 ## How to play
 
 One player creates a game for 2, 3 or 4, with a password if they like. The others pick it from the list of games, or open the invite link.

@@ -1,0 +1,468 @@
+import crypto from 'node:crypto';
+import { THERMOCLINE, CRUSH } from '../shared/world.js';
+import { DT, RULES, MOTION, MAX_SPEED, HALF_LENGTH as L, newSub, stepSub, forward, engineNoise, wrapAngle } from '../shared/sim.js';
+
+const GRACE = 45;                 // seconds a dropped player has to come back
+// 28 m/s is about 54 knots, as real ones run; a sub at flank does 30.
+const TORPEDO = { speed: 28, life: 40, turn: 0.34, arm: 0.55, fuze: 6.5, blast: 27, damage: 38 };
+const MINE = { arm: 2.5, trigger: 21, blast: 32, damage: 42 };
+const CRATE = { reach: 17, respawn: 50 };
+const SIGHT = 190;                // furthest a sub is ever drawn for the other player
+const r2 = (v) => Math.round(v * 100) / 100;
+const r4 = (v) => Math.round(v * 10000) / 10000;
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+/** Distance from a point to a sub's hull line. */
+function hullDistance(p, s) {
+  const f = forward(s.yaw, s.pitch);
+  const t = clamp((p.x - s.x) * f[0] + (p.y - s.y) * f[1] + (p.z - s.z) * f[2], -L, L);
+  return Math.hypot(p.x - s.x - f[0] * t, p.y - s.y - f[1] * t, p.z - s.z - f[2] * t);
+}
+
+/** Closest points of two hull lines: the unit vector from a to b, and the distance between them. */
+function hullGap(a, b) {
+  const u = forward(a.yaw, a.pitch), v = forward(b.yaw, b.pitch), w = [a.x - b.x, a.y - b.y, a.z - b.z], dot = (p, q) => p[0] * q[0] + p[1] * q[1] + p[2] * q[2];
+  const uv = dot(u, v), uw = dot(u, w), vw = dot(v, w), den = 1 - uv * uv;
+  let s = den > 1e-4 ? clamp((uv * vw - uw) / den, -L, L) : 0;
+  const t = clamp(vw + uv * s, -L, L); s = clamp(uv * t - uw, -L, L);
+  const d = [0, 1, 2].map((i) => -(w[i] + u[i] * s - v[i] * t)), gap = Math.hypot(...d);
+  return { gap, dir: gap > 1e-3 ? d.map((c) => c / gap) : [0, 1, 0] };
+}
+
+export class Room {
+  /** With `practice`, one player hunts stationary targets that never shoot back. */
+  constructor(code, world, random = Math.random, practice = false) {
+    Object.assign(this, { code, world, random, practice, players: [null, null], tick: 0, time: 0, phase: 'waiting', timer: 0, round: 0, paused: false, idle: 0 });
+    this.clearField();
+  }
+
+  clearField() {
+    this.torpedoes = []; this.mines = []; this.decoys = []; this.nextId = this.nextId ?? 1;
+    this.crates = this.world.crates.map((c) => ({ ...c, wait: 0 }));
+  }
+
+  // ---- people ----------------------------------------------------------------
+
+  join(name, send) {
+    const slot = this.players[0] ? (this.players[1] ? -1 : 1) : 0;
+    if (slot < 0) return null;
+    const p = {
+      slot, name, send, token: crypto.randomBytes(12).toString('hex'), connected: true, away: 0, wins: 0, rematch: false,
+      stats: { fired: 0, hits: 0, damage: 0 }, contactId: this.contactName(),
+    };
+    this.players[slot] = p;
+    this.outfit(p);
+    send({ t: 'joined', code: this.code, token: p.token, slot, map: this.world.index });
+    if (this.practice) { this.addTarget(p); this.setPhase('practice', 0); }
+    else if (this.players[0] && this.players[1]) this.startMatch();
+    else this.announce();
+    return p;
+  }
+
+  addTarget(p) {
+    const q = { slot: 1 - p.slot, name: 'Target', send() {}, token: null, bot: true, connected: true, away: 0, wins: 0, rematch: false, stats: { fired: 0, hits: 0, damage: 0 }, contactId: this.contactName() };
+    this.players[q.slot] = q; this.placeTarget(q, p, true);
+  }
+
+  /** Puts a fresh target in open water within ping range of the player; the first one is ahead of the bow. */
+  placeTarget(q, p, ahead = false) {
+    this.outfit(q); q.respawn = 0; q.contactId = this.contactName();
+    for (let n = 0; n < 400; n++) {
+      const a = ahead ? p.sub.yaw + (this.random() - 0.5) * 1.1 : this.random() * Math.PI * 2, d = 190 + this.random() * 110;
+      const at = { x: p.sub.x + Math.sin(a) * d, y: clamp(p.sub.y + (this.random() - 0.5) * 50, -200, -14), z: p.sub.z + Math.cos(a) * d, yaw: this.random() * Math.PI * 2 };
+      if (Math.abs(at.x) > 480 || Math.abs(at.z) > 480 || this.world.sample(at.x, at.y, at.z) < 17 || !this.world.clear(p.sub, at)) continue;
+      q.sub = newSub(at); return;
+    }
+  }
+
+  resume(token, send) {
+    const p = this.players.find((q) => q && q.token === token);
+    if (!p) return null;
+    p.send = send; p.connected = true; p.away = 0; p.seq = 0;
+    send({ t: 'joined', code: this.code, token, slot: p.slot, map: this.world.index });
+    if (this.paused && this.players.every((q) => q?.connected)) { this.paused = false; if (this.phase === 'play') { this.resumeTo = this.timer; this.setPhase('countdown', 3); } }
+    this.announce();
+    return p;
+  }
+
+  drop(p) {
+    p.connected = false; p.away = 0;
+    // The seat is kept for a while, so reloading the page is harmless.
+    if (['countdown', 'play', 'roundEnd'].includes(this.phase)) this.paused = true;
+    this.announce();
+  }
+
+  leave(p) {
+    if (this.players[p.slot] !== p) return;
+    this.players[p.slot] = null;
+    if (this.practice) return;
+    const other = this.players[1 - p.slot];
+    if (!other) return;
+    if (['countdown', 'play', 'roundEnd'].includes(this.phase)) return this.endMatch(other.slot, 'left');
+    this.toWaiting(other);
+  }
+
+  toWaiting(p) {
+    this.paused = false; this.round = 0; p.wins = 0; p.rematch = false;
+    this.clearField(); this.outfit(p); this.setPhase('waiting', 0);
+  }
+
+  get empty() { return !this.players.some((p) => p?.connected && !p.bot); }
+  contactName() { return 'S' + (10 + Math.floor(this.random() * 89)); }
+
+  outfit(p) {
+    const spawn = this.world.spawns[(p.slot + this.round) % 2];
+    Object.assign(p, {
+      sub: newSub(spawn), input: { o: 1, r: 0, v: 0 }, seq: p.seq ?? 0, hull: 100, tubes: Array(RULES.tubes).fill(0), reserve: RULES.reserve,
+      mines: RULES.mines, decoys: RULES.decoys, pingWait: 0, burst: 0, exposed: 0, mineSight: 0, bump: 0, bearing: null, heard: new Map(), fireWait: 0,
+    });
+  }
+
+  // ---- match flow ------------------------------------------------------------
+
+  setPhase(phase, timer) { this.phase = phase; this.timer = timer; this.announce(); }
+
+  startMatch() {
+    this.round = 0;
+    for (const p of this.players) { p.wins = 0; p.rematch = false; p.stats = { fired: 0, hits: 0, damage: 0 }; }
+    this.startRound();
+    if (this.players.some((p) => !p.connected)) { this.paused = true; this.announce(); }
+  }
+
+  startRound() {
+    this.round++; this.resumeTo = null; this.sweep = RULES.sweepTime;
+    this.clearField();
+    for (const p of this.players) this.outfit(p);
+    this.setPhase('countdown', 4);
+  }
+
+  endRound(winner, reason) {
+    if (this.phase !== 'play') return;
+    if (winner !== null) this.players[winner].wins++;
+    this.lastRound = { winner, reason };
+    this.setPhase('roundEnd', 6);
+  }
+
+  endMatch(winner, reason) {
+    this.paused = false; this.result = { winner, reason };
+    this.setPhase('matchEnd', 0);
+  }
+
+  announce() {
+    const seat = (p) => p && { name: p.name, wins: p.wins, connected: p.connected, rematch: p.rematch, stats: p.stats };
+    for (const p of this.players) this.tell(p, {
+      t: 'room', phase: this.phase, timer: r2(this.timer), round: this.round, paused: this.paused, players: this.players.map(seat),
+      last: this.phase === 'roundEnd' ? this.lastRound : null, result: this.phase === 'matchEnd' ? this.result : null,
+    });
+  }
+
+  tell(p, msg) { if (p?.connected) p.send(msg); }
+  event(msg) { for (const p of this.players) this.tell(p, { t: 'ev', ...msg }); }
+
+  // ---- player actions ----------------------------------------------------------
+
+  handle(p, m) {
+    switch (m.t) {
+      case 'in': {
+        const pick = (v, lo, hi) => (Number.isFinite(v) ? clamp(Math.round(v), lo, hi) : 0);
+        p.input = { o: pick(m.o, 0, 5), r: pick(m.r, -1, 1), v: pick(m.v, -1, 1) };
+        if (Number.isSafeInteger(m.s)) p.seq = m.s;
+        break;
+      }
+      case 'fire': case 'mine': case 'decoy': case 'ping':
+        if (['play', 'waiting', 'practice'].includes(this.phase)) this[m.t](p);
+        break;
+      case 'rematch':
+        if (this.phase !== 'matchEnd' || !this.players[1 - p.slot]) break;
+        p.rematch = true;
+        if (this.players.every((q) => q?.rematch)) this.startMatch(); else this.announce();
+        break;
+      case 'wait':     // opponent has gone: go back to free diving and wait for another
+        if (this.phase === 'matchEnd' && !this.players[1 - p.slot]) this.toWaiting(p);
+        break;
+    }
+  }
+
+  foe(p) { return this.players[1 - p.slot]; }
+
+  fire(p) {
+    const tube = p.tubes.findIndex((t) => t === 0);
+    if (tube < 0 || p.fireWait > 0) return;
+    const f = forward(p.sub.yaw, p.sub.pitch), s = p.sub, q = this.foe(p);
+    p.fireWait = 0.4;
+    if (p.reserve > 0) { p.reserve--; p.tubes[tube] = RULES.reload; } else p.tubes[tube] = -1;
+    // A firm track within reach of the bow is handed to the torpedo as a waypoint.
+    let way = null;
+    const track = q && p.heard.get(q.contactId);
+    if (track?.at) {
+      const d = dist(track.at, s), dot = ((track.at.x - s.x) * f[0] + (track.at.y - s.y) * f[1] + (track.at.z - s.z) * f[2]) / (d || 1);
+      if (dot > 0.76) way = { x: track.at.x, y: track.at.y, z: track.at.z };
+    }
+    this.torpedoes.push({ id: this.nextId++, owner: p.slot, x: s.x + f[0] * 17, y: s.y + f[1] * 17 - 0.6, z: s.z + f[2] * 17, yaw: s.yaw, pitch: s.pitch, age: 0, way, kick: clamp(s.speed + 5, 12, TORPEDO.speed) });
+    p.burst = Math.max(p.burst, 0.55); p.stats.fired++;
+    this.tell(p, { t: 'ev', e: 'launch' });
+    if (q && dist(q.sub, s) < 520) this.tell(q, { t: 'ev', e: 'incoming', b: r2(Math.atan2(s.x - q.sub.x, s.z - q.sub.z)) });
+  }
+
+  mine(p) {
+    if (p.mines < 1 || p.fireWait > 0) return;
+    const f = forward(p.sub.yaw, p.sub.pitch);
+    p.mines--; p.fireWait = 0.6; p.burst = Math.max(p.burst, 0.2);
+    this.mines.push({ id: this.nextId++, owner: p.slot, x: p.sub.x - f[0] * 17, y: p.sub.y - f[1] * 17, z: p.sub.z - f[2] * 17, age: 0 });
+    this.tell(p, { t: 'ev', e: 'minelaid' });
+  }
+
+  decoy(p) {
+    if (p.decoys < 1 || p.fireWait > 0) return;
+    const f = forward(p.sub.yaw, p.sub.pitch);
+    p.decoys--; p.fireWait = 0.6;
+    // Either blip may keep the old name, so the enemy can't tell which one is the sub.
+    const d = { id: this.nextId++, owner: p.slot, x: p.sub.x - f[0] * 14, y: p.sub.y - f[1] * 14, z: p.sub.z - f[2] * 14, age: 0, contactId: this.contactName() };
+    if (this.random() < 0.5) [d.contactId, p.contactId] = [p.contactId, d.contactId];
+    this.decoys.push(d);
+    this.tell(p, { t: 'ev', e: 'decoy' });
+  }
+
+  ping(p) {
+    if (p.pingWait > 0) return;
+    p.pingWait = RULES.pingCooldown; p.exposed = Math.max(p.exposed, 3.5); p.mineSight = 7;
+    const q = this.foe(p), at = { x: r2(p.sub.x), y: r2(p.sub.y), z: r2(p.sub.z) };
+    this.tell(p, { t: 'ev', e: 'ping', own: true, ...at });
+    if (!q) return;
+    this.tell(q, { t: 'ev', e: 'ping', own: false, ...at });
+    const d = dist(q.sub, p.sub);
+    if (d < (this.world.clear(p.sub, q.sub) ? 620 : 210) * (1 - 0.45 * this.world.cover(q.sub.x, q.sub.y, q.sub.z))) {
+      q.exposed = Math.max(q.exposed, 4);
+      this.tell(p, { t: 'ev', e: 'echo', d: Math.round(d) });
+    }
+  }
+
+  // ---- simulation --------------------------------------------------------------
+
+  step(dt = DT) {
+    this.tick++; this.time += dt;
+    for (const p of this.players) if (p && !p.connected && (p.away += dt) > GRACE) { this.leave(p); break; }
+    if (this.paused) {
+      if (this.tick % 15 === 0) this.snapshots();
+      return;
+    }
+    if (this.phase === 'countdown' && (this.timer -= dt) <= 0) {
+      const t = this.resumeTo ?? RULES.roundTime; this.resumeTo = null;
+      this.setPhase('play', t);
+    } else if (this.phase === 'roundEnd') {
+      if ((this.timer -= dt) <= 0) {
+        const [a, b] = this.players;
+        if (Math.max(a.wins, b.wins) >= RULES.winsNeeded || this.round >= RULES.maxRounds) this.endMatch(a.wins === b.wins ? null : a.wins > b.wins ? 0 : 1, 'score');
+        else this.startRound();
+      }
+    }
+    if (['play', 'waiting', 'practice', 'roundEnd'].includes(this.phase)) this.simulate(dt);
+    if (this.phase === 'play') {
+      this.timer -= dt;
+      if (this.timer <= this.sweep) {
+        this.sweep -= RULES.sweepEvery;
+        for (const p of this.players) p.exposed = Math.max(p.exposed, 4);
+        this.event({ e: 'sweep' });
+      }
+      if (this.timer <= 0) {
+        const [a, b] = this.players, gap = Math.round(a.hull) - Math.round(b.hull);
+        this.endRound(gap === 0 ? null : gap > 0 ? 0 : 1, 'time');
+      }
+    }
+    if (this.tick % 2 === 0) this.snapshots();
+  }
+
+  simulate(dt) {
+    for (const p of this.players) if (p && p.hull > 0) this.stepPlayer(p, dt);
+    for (const q of this.players) if (q?.bot && q.respawn > 0 && (q.respawn -= dt) <= 0) {
+      const p = this.foe(q); if (p) { this.placeTarget(q, p); this.tell(p, { t: 'ev', e: 'newtarget', slot: q.slot }); }
+    }
+    this.collideSubs();
+    this.stepTorpedoes(dt);
+    this.stepMines(dt);
+    this.decoys = this.decoys.filter((d) => {
+      d.age += dt; d.y += this.world.sample(d.x, d.y - 3, d.z) > 2 ? -0.5 * dt : 0;
+      return d.age < 22;
+    });
+    for (const c of this.crates) {
+      if (c.wait > 0) { c.wait = Math.max(0, c.wait - dt); continue; }
+      const p = this.players.find((q) => q && q.hull > 0 && hullDistance(c, q.sub) < CRATE.reach);
+      if (!p) continue;
+      c.wait = CRATE.respawn;
+      p.hull = Math.min(100, p.hull + 25); p.reserve = Math.min(RULES.reserve, p.reserve + 2);
+      p.mines = Math.min(RULES.mines, p.mines + 1); p.decoys = Math.min(RULES.decoys, p.decoys + 1);
+      p.tubes = p.tubes.map((t) => (t === -1 && p.reserve > 0 ? (p.reserve--, RULES.reload) : t));
+      this.tell(p, { t: 'ev', e: 'supply' });
+    }
+  }
+
+  stepPlayer(p, dt) {
+    const wasStuck = p.sub.stuck > 0;
+    const impact = stepSub(p.sub, p.input, this.world, dt);
+    if (p.sub.stuck > 0 && !wasStuck) { p.burst = Math.max(p.burst, 0.5); this.tell(p, { t: 'ev', e: 'aground' }); }
+    if (wasStuck && p.sub.stuck === 0) this.tell(p, { t: 'ev', e: 'afloat' });
+    for (const k of ['pingWait', 'exposed', 'mineSight', 'bump', 'fireWait']) p[k] = Math.max(0, p[k] - dt);
+    p.burst = Math.max(0, p.burst - dt * 0.2);
+    p.tubes = p.tubes.map((t) => (t > 0 ? Math.max(0, t - dt) : t));
+    if (impact > 3 && p.bump === 0) {
+      p.bump = 1; p.burst = Math.max(p.burst, 0.4);
+      this.tell(p, { t: 'ev', e: 'bump' });
+      this.hurt(p, (impact - 2) * 1.65, null, 'rock');
+    }
+    if (p.sub.y < CRUSH) this.hurt(p, (2 + (CRUSH - p.sub.y) * 0.25) * dt, null, 'pressure');
+  }
+
+  /** Subs are solid: they shove each other aside, and ramming hurts both. */
+  collideSubs() {
+    const [p, q] = this.players; if (!p || !q || p.hull <= 0 || q.hull <= 0) return;
+    const a = p.sub, b = q.sub; if (dist(a, b) > 32) return;
+    const { gap, dir } = hullGap(a, b); if (gap >= 4.6) return;
+    const push = (4.6 - gap) / 2, along = (s) => { const f = forward(s.yaw, s.pitch); return f[0] * s.speed * dir[0] + (f[1] * s.speed + s.vy) * dir[1] + f[2] * s.speed * dir[2]; };
+    const closing = along(a) - along(b);
+    for (const [s, k] of [[a, -1], [b, 1]]) if (!(s.stuck > 0)) { s.x += dir[0] * push * k; s.y = Math.min(-5, s.y + dir[1] * push * k); s.z += dir[2] * push * k; if (closing > 0) s.speed *= 0.9; }
+    if (closing < 2.7) return;
+    for (const s of [p, q]) if (s.bump === 0) { s.bump = 1; s.burst = Math.max(s.burst, 0.5); this.tell(s, { t: 'ev', e: 'rammed' }); this.hurt(s, (closing - 1.35) * 1.35, null, 'ram'); }
+  }
+
+  noise(p) {
+    const straining = p.input.o === 0 || p.input.v > 0;
+    return Math.min(1.3, engineNoise(p.sub, straining) + p.burst);
+  }
+
+  hurt(p, amount, by, cause) {
+    if (this.phase === 'roundEnd' || p.hull <= 0) return;
+    const dealt = Math.min(p.hull, amount);
+    p.hull -= dealt;
+    if (by && by !== p) { by.stats.damage += Math.round(dealt); by.stats.hits++; }
+    if (p.hull > 0) { if (p.bot && by) this.tell(by, { t: 'ev', e: 'target', hull: Math.ceil(p.hull) }); return; }
+    p.hull = 0;
+    this.event({ e: 'sunk', slot: p.slot, x: r2(p.sub.x), y: r2(p.sub.y), z: r2(p.sub.z), yaw: r4(p.sub.yaw) });
+    if (p.bot) { p.respawn = 8; return; }
+    if (this.phase === 'waiting' || this.phase === 'practice') { this.clearField(); this.outfit(p); return; }
+    // Both can go down on the same tick, so settle the round after this tick's damage is in.
+    queueMicrotask(() => {
+      const [a, b] = this.players;
+      if (a && b) this.endRound(a.hull <= 0 && b.hull <= 0 ? null : a.hull > 0 ? 0 : 1, cause);
+    });
+  }
+
+  explode(at, blast, damage, owner) {
+    this.event({ e: 'boom', x: r2(at.x), y: r2(at.y), z: r2(at.z), s: blast });
+    for (const p of this.players) {
+      if (!p || p.hull <= 0) continue;
+      const d = hullDistance(at, p.sub);
+      if (d > blast) continue;
+      const share = clamp(1.25 - d / blast, 0, 1);
+      if (!this.world.clear(at, p.sub) && d > 10) continue;
+      this.tell(p, { t: 'ev', e: 'hit', b: r2(Math.atan2(at.x - p.sub.x, at.z - p.sub.z)) });
+      if (owner !== p.slot) this.tell(this.players[owner], { t: 'ev', e: 'scored' });
+      this.hurt(p, damage * share, this.players[owner], 'enemy');
+    }
+    for (const m of this.mines) if (!m.dead && dist(m, at) < blast) m.dead = true;
+  }
+
+  stepTorpedoes(dt) {
+    for (const t of this.torpedoes) {
+      t.age += dt;
+      const f = forward(t.yaw, t.pitch), foe = this.players[1 - t.owner];
+      const seen = (o, noise) => {
+        const dx = o.x - t.x, dy = o.y - t.y, dz = o.z - t.z, d = Math.hypot(dx, dy, dz) || 1;
+        const reach = 55 + 110 * Math.min(1, noise);
+        return d < reach && (dx * f[0] + dy * f[1] + dz * f[2]) / d > 0.45 && this.world.clear(t, o) ? noise / (d + 20) : 0;
+      };
+      let goal = null, best = 0;
+      if (foe && foe.hull > 0) { const q = seen(foe.sub, this.noise(foe)); if (q > best) { best = q; goal = foe.sub; } }
+      for (const d of this.decoys) if (d.owner !== t.owner) { const q = seen(d, 0.95); if (q > best) { best = q; goal = d; } }
+      t.hot = !!goal;
+      if (!goal && t.way) { if (dist(t, t.way) < 45) t.way = null; else goal = t.way; }
+      if (goal) {
+        const dx = goal.x - t.x, dy = goal.y - t.y, dz = goal.z - t.z, turn = TORPEDO.turn * dt;
+        t.yaw += clamp(wrapAngle(Math.atan2(dx, dz) - t.yaw), -turn, turn);
+        t.pitch += clamp(Math.atan2(dy, Math.hypot(dx, dz)) - t.pitch, -turn, turn);
+      } else t.pitch *= 1 - 0.4 * dt;
+      const g = forward(t.yaw, t.pitch), v = Math.min(TORPEDO.speed, t.kick + 14 * t.age) * dt;
+      t.x += g[0] * v; t.y = Math.min(-1.5, t.y + g[1] * v); t.z += g[2] * v;
+
+      const armed = t.age > TORPEDO.arm;
+      const near = (foe && foe.hull > 0 && hullDistance(t, foe.sub) < TORPEDO.fuze) || this.decoys.some((d) => d.owner !== t.owner && dist(d, t) < 5 && (d.age = 99));
+      if (this.world.sample(t.x, t.y, t.z) < 1 || (armed && near)) { t.dead = true; if (armed) this.explode(t, TORPEDO.blast, TORPEDO.damage, t.owner); }
+      else if (t.age > TORPEDO.life) t.dead = true;
+    }
+    this.torpedoes = this.torpedoes.filter((t) => !t.dead);
+  }
+
+  stepMines(dt) {
+    for (const m of this.mines) {
+      m.age += dt;
+      const foe = this.players[1 - m.owner];
+      if (m.age > MINE.arm && foe && foe.hull > 0 && hullDistance(m, foe.sub) < MINE.trigger && this.world.clear(m, foe.sub)) m.dead = true;
+    }
+    // Exploding mines can set off others, so keep going until nothing new goes off.
+    for (let m; (m = this.mines.find((q) => q.dead && !q.done));) { m.done = true; this.explode(m, MINE.blast, MINE.damage, m.owner); }
+    this.mines = this.mines.filter((m) => !m.dead);
+  }
+
+  // ---- what each player can sense ------------------------------------------------
+
+  /** Signal strength of a sound source for a listener: above 1 gives a bearing, above 1.7 a track. */
+  signal(p, src, noise) {
+    const w = this.world, s = p.sub, d = dist(s, src) || 1;
+    let q = (640 * noise) / d;
+    q *= 1 - 0.55 * Math.min(1, Math.abs(s.speed) / MAX_SPEED);               // our own flow noise deafens us
+    q *= 1 - 0.5 * w.cover(src.x, src.y, src.z);                       // reefs crackle and scatter sound
+    if ((s.y - THERMOCLINE) * (src.y - THERMOCLINE) < 0) q *= 0.6;     // the layer bends sound away
+    if (!w.clear(s, src)) q *= 0.5;                                    // rock in the way
+    return q;
+  }
+
+  senses(p) {
+    const q = this.foe(p), out = [], now = this.time;
+    const hear = (src, id, noise, exposed) => {
+      const strength = this.signal(p, src, noise);
+      let h = p.heard.get(id);
+      if (!h) p.heard.set(id, (h = { next: 0 }));
+      h.stamp = now;
+      const firm = exposed || strength > 1.7;
+      if (!firm && strength < 1) { h.next = 0; h.at = null; return; }
+      if (now >= h.next || (firm && !h.at)) {
+        const d = dist(p.sub, src), blur = firm ? Math.min(9, d * 0.02) : 0, j = () => (this.random() - 0.5) * 2;
+        h.next = now + (firm ? 0.5 : 1.1);
+        h.brg = Math.atan2(src.x - p.sub.x, src.z - p.sub.z) + (firm ? 0 : j() * 0.16);
+        h.at = firm ? { x: r2(src.x + j() * blur), y: r2(src.y + j() * blur), z: r2(src.z + j() * blur) } : null;
+      }
+      out.push({ id, q: r2(Math.min(3, strength)), b: r2(h.brg), ...(h.at ?? {}) });
+    };
+    if (q && q.hull > 0) hear(q.sub, q.contactId, this.noise(q), q.exposed > 0);
+    for (const d of this.decoys) if (d.owner !== p.slot) hear(d, d.contactId, 0.8, false);
+    for (const [id, h] of p.heard) if (h.stamp !== now) p.heard.delete(id);
+    return out;
+  }
+
+  visible(p, o, range = SIGHT) {
+    const d = dist(p.sub, o);
+    if (d > range) return false;
+    if (d < 60) return true;
+    // The camera rides above and behind the sub, so check from there too.
+    return this.world.clear(p.sub, o) || this.world.clear({ x: p.sub.x, y: Math.min(-2, p.sub.y + 14), z: p.sub.z }, { x: o.x, y: o.y + 4, z: o.z });
+  }
+
+  snapshots() { for (const p of this.players) if (p?.connected && !p.bot) this.tell(p, this.snapshot(p)); }
+
+  snapshot(p) {
+    const s = p.sub, q = this.foe(p), pose = (o) => [o.id, r2(o.x), r2(o.y), r2(o.z), r4(o.yaw), r4(o.pitch)];
+    const spot = (o) => [o.id, r2(o.x), r2(o.y), r2(o.z), o.owner === p.slot ? 1 : 0];
+    const msg = {
+      t: 's', k: this.tick, a: p.seq, ph: this.phase, tm: r2(this.timer),
+      me: { ...Object.fromEntries(MOTION.map((k) => [k, r4(s[k])])), stuck: r2(s.stuck), free: r2(s.free) },
+      hull: r2(p.hull), tubes: p.tubes.map(r2), res: p.reserve, mines: p.mines, decoys: p.decoys, noise: r2(this.noise(p)), pw: r2(p.pingWait),
+      c: this.senses(p),
+      tp: this.torpedoes.filter((t) => t.owner === p.slot || dist(t, s) < 360).map((t) => [...pose(t), t.owner === p.slot ? 1 : 0, t.hot ? 1 : 0]),
+      mn: this.mines.filter((m) => m.owner === p.slot || this.visible(p, m, p.mineSight > 0 ? 330 : 120)).map(spot),
+      dc: this.decoys.filter((d) => d.owner === p.slot || this.visible(p, d, 150)).map(spot),
+      cr: this.crates.map((c) => (c.wait > 0 ? 0 : 1)),
+    };
+    if (q && q.hull > 0 && this.visible(p, q.sub)) msg.foe = [q.slot, r2(q.sub.x), r2(q.sub.y), r2(q.sub.z), r4(q.sub.yaw), r4(q.sub.pitch), r2(q.sub.speed)];
+    return msg;
+  }
+}

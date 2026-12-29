@@ -1,0 +1,271 @@
+// The sea floor as a sampled distance field: positive in water, negative in rock.
+// The server collides against it and the client meshes the same samples,
+// so what you see is exactly what you hit.
+import { MAPS } from './maps.js';
+import { hash3, noise2, noise3, fbm2, rng } from './noise.js';
+
+export const HALF = 600;          // world spans -HALF..HALF on x and z
+export const LIMIT = 575;         // subs are held inside this
+export const CELL = 6;
+export const NX = (HALF * 2) / CELL + 1;
+export const NY = 52;
+export const Y0 = -306;           // y of the lowest sample; the top sample is y = 0
+export const THERMOCLINE = -105;  // sound bends here: contacts across it are fainter
+export const CRUSH = -255;
+
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+const lerp = (a, b, t) => a + (b - a) * t;
+const smax = (a, b, k) => { const h = clamp(0.5 + (0.5 * (a - b)) / k, 0, 1); return lerp(b, a, h) + k * h * (1 - h); };
+const smin = (a, b, k) => -smax(-a, -b, k);
+
+function distToPath2(x, z, pts) {
+  let best = 1e9;
+  for (let i = 1; i < pts.length; i++) {
+    const [ax, az] = pts[i - 1], [bx, bz] = pts[i];
+    const dx = bx - ax, dz = bz - az;
+    const t = clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz), 0, 1);
+    best = Math.min(best, Math.hypot(x - ax - dx * t, z - az - dz * t));
+  }
+  return best;
+}
+
+export class World {
+  constructor(mapIndex) {
+    this.index = mapIndex;
+    this.map = MAPS[mapIndex];
+    this.field = new Float32Array(NX * NX * NY);
+    this.top = new Float32Array(NX * NX);     // highest rock in each column
+    this.reef = new Float32Array(NX * NX);    // coral cover, 0..1
+    this.sand = new Float32Array(NX * NX);    // soft sandbar, 0..1
+    this.chambers = [];
+    this.tunnels = [];
+    this.#fillTerrain();
+    this.#growCoralHeads();
+    this.#carveCaves();
+    this.#findTops();
+    this.crates = this.#placeCrates();
+    this.spawns = this.#findSpawns();
+  }
+
+  /** Strength of the nearest sandbar here (0..1) and the height of its crest. */
+  #bar(x, z) {
+    const s = this.map.seed;
+    const wx = x + 14 * noise2(x / 70, z / 70, s + 31), wz = z + 14 * noise2(x / 70, z / 70, s + 32);
+    let k = 0, top = 0;
+    for (const b of this.map.sandbars) {
+      const q = smooth(b.width, 6, distToPath2(wx, wz, b.pts));
+      if (q > k) { k = q; top = b.top - 2.5 + 2.5 * noise2(x / 38, z / 38, s + 33); }
+    }
+    return [k, top];
+  }
+
+  /** Terrain height before caves and coral heads. */
+  baseHeight(x, z) {
+    const m = this.map, s = m.seed;
+    const wx = x + 26 * noise2(x / 90, z / 90, s + 1), wz = z + 26 * noise2(x / 90, z / 90, s + 2);
+    let h = m.base + 30 * fbm2(x / 150, z / 150, s + 3, 4);
+    for (const f of m.shelves) {
+      const k = smooth(f.r, f.r - 85, Math.hypot(wx - f.x, wz - f.z));
+      h = lerp(h, f.top + 9 * fbm2(x / 45, z / 45, s + 4, 3), k);
+    }
+    for (const t of m.trenches) {
+      const d = distToPath2(wx, wz, t.pts);
+      h = lerp(h, t.floor + 12 * fbm2(x / 40, z / 40, s + 5, 3), smooth(t.width, t.width * 0.38, d));
+    }
+    for (const c of m.mounts) {
+      const t = 1 - Math.hypot(wx - c.x, wz - c.z) / c.r;
+      if (t <= 0) continue;
+      const ridge = (1 - Math.abs(noise2(x / 34, z / 34, s + 6))) * 18 - 9;
+      const p = 0.55 * t + 0.45 * t * t * (3 - 2 * t);
+      h = Math.max(h, h + (c.top - h) * Math.min(1, p * 1.25) + ridge * Math.min(1, t * 4));
+    }
+    const [bar, crest] = this.#bar(x, z);
+    if (bar > 0) h = Math.max(h, lerp(h, crest, bar));
+    const edge = (x * x * x * x + z * z * z * z) ** 0.25;
+    h = lerp(h, -13 + 5 * noise2(x / 30, z / 30, s + 7), smooth(500, 592, edge));
+    return clamp(h, -292, -9);
+  }
+
+  #fillTerrain() {
+    const { field, map: { seed } } = this;
+    const heights = new Float32Array(NX * NX);
+    for (let k = 0; k < NX; k++) for (let i = 0; i < NX; i++) heights[k * NX + i] = this.baseHeight(i * CELL - HALF, k * CELL - HALF);
+    for (let k = 0; k < NX; k++) for (let i = 0; i < NX; i++) {
+      const c = k * NX + i, h = heights[c];
+      const gx = (heights[k * NX + Math.min(NX - 1, i + 1)] - heights[k * NX + Math.max(0, i - 1)]) / (2 * CELL);
+      const gz = (heights[Math.min(NX - 1, k + 1) * NX + i] - heights[Math.max(0, k - 1) * NX + i]) / (2 * CELL);
+      const slope = Math.hypot(gx, gz), norm = 1 / Math.sqrt(1 + slope * slope);
+      const soft = this.sand[c] = smooth(0.12, 0.4, this.#bar(i * CELL - HALF, k * CELL - HALF)[0]);
+      const crag = (1 + 6 * Math.min(1, slope)) * (1 - soft);
+      const x = i * CELL - HALF, z = k * CELL - HALF;
+      for (let j = 0; j < NY; j++) {
+        const y = Y0 + j * CELL;
+        let f = (y - h) * norm;
+        if (Math.abs(f) < 20 && y < -14) f += crag * noise3(x / 27, y / 27, z / 27, seed + 9);
+        field[j * NX * NX + c] = f;
+      }
+      if (h > -86) this.reef[c] = smooth(-86, -64, h) * smooth(-0.25, 0.25, fbm2(x / 60, z / 60, seed + 11, 3) + 0.12) * smooth(1.1, 0.5, slope) * (1 - soft);
+    }
+  }
+
+  /** Visits every sample inside a box and lets `fn` replace its value. */
+  #edit(x0, y0, z0, x1, y1, z1, fn) {
+    const i0 = clamp(Math.floor((x0 + HALF) / CELL), 0, NX - 1), i1 = clamp(Math.ceil((x1 + HALF) / CELL), 0, NX - 1);
+    const j0 = clamp(Math.floor((y0 - Y0) / CELL), 0, NY - 1), j1 = clamp(Math.ceil((y1 - Y0) / CELL), 0, NY - 1);
+    const k0 = clamp(Math.floor((z0 + HALF) / CELL), 0, NX - 1), k1 = clamp(Math.ceil((z1 + HALF) / CELL), 0, NX - 1);
+    for (let j = j0; j <= j1; j++) for (let k = k0; k <= k1; k++) for (let i = i0; i <= i1; i++) {
+      const c = (j * NX + k) * NX + i;
+      this.field[c] = fn(i * CELL - HALF, Y0 + j * CELL, k * CELL - HALF, this.field[c]);
+    }
+  }
+
+  #growCoralHeads() {
+    const rand = rng(this.map.seed + 21);
+    this.coralHeads = [];
+    for (let n = 0; n < 1400 && this.coralHeads.length < 90; n++) {
+      const x = (rand() * 2 - 1) * 530, z = (rand() * 2 - 1) * 530, r = 8 + rand() * 7, tall = 10 + rand() * 14;
+      const c = Math.round((z + HALF) / CELL) * NX + Math.round((x + HALF) / CELL);
+      if (this.reef[c] < 0.55) continue;
+      if (this.coralHeads.some((o) => Math.hypot(o.x - x, o.z - z) < 30)) continue;
+      const y = this.baseHeight(x, z), t = Math.min(tall, -12 - y);
+      if (t < 7) continue;
+      this.coralHeads.push({ x, y, z, r, tall: t });
+      this.#edit(x - r - 8, y - 12, z - r - 8, x + r + 8, y + t + 8, z + r + 8, (px, py, pz, f) => {
+        const q = Math.hypot((px - x) / r, (py - y) / t, (pz - z) / r);
+        return smin(f, (q - 1) * Math.min(r, t) + 1.6 * noise3(px / 9, py / 9, pz / 9, 5), 3);
+      });
+    }
+  }
+
+  #carve(pts, r) {
+    this.tunnels.push({ pts, r });
+    for (let n = 1; n < pts.length; n++) {
+      const [ax, ay, az] = pts[n - 1], [bx, by, bz] = pts[n], pad = r + 10;
+      const dx = bx - ax, dy = by - ay, dz = bz - az, len2 = dx * dx + dy * dy + dz * dz;
+      this.#edit(Math.min(ax, bx) - pad, Math.min(ay, by) - pad, Math.min(az, bz) - pad,
+        Math.max(ax, bx) + pad, Math.max(ay, by) + pad, Math.max(az, bz) + pad, (x, y, z, f) => {
+          const t = clamp(((x - ax) * dx + (y - ay) * dy + (z - az) * dz) / len2, 0, 1);
+          const d = Math.hypot(x - ax - dx * t, y - ay - dy * t, z - az - dz * t);
+          return d > pad ? f : smax(f, r + 2.5 * noise3(x / 15, y / 15, z / 15, 77) - d, 3);
+        });
+    }
+  }
+
+  #carveCaves() {
+    this.map.mounts.forEach((m, mi) => {
+      if (!m.cave) return;
+      const { y, r, chamber, angles } = m.cave;
+      this.chambers.push({ x: m.x, y, z: m.z, r: chamber });
+      this.#edit(m.x - chamber - 10, y - chamber, m.z - chamber - 10, m.x + chamber + 10, y + chamber, m.z + chamber + 10, (px, py, pz, f) => {
+        const d = Math.hypot(px - m.x, (py - y) * 1.45, pz - m.z);
+        return smax(f, chamber + 4 * noise3(px / 18, py / 18, pz / 18, 78) - d, 4);
+      });
+      angles.forEach((deg, ai) => {
+        const bend = (hash3(mi, ai, 3, this.map.seed) - 0.5) * 0.9;
+        const pts = [[m.x, y, m.z]];
+        let a = (deg * Math.PI) / 180, x = m.x, z = m.z;
+        for (let step = 1; step <= 14; step++) {
+          a += bend / 6;
+          x += Math.sin(a) * 26; z += Math.cos(a) * 26;
+          const py = y + 7 * Math.sin(step * 0.9 + ai * 2);
+          pts.push([x, py, z]);
+          if (step > 2 && this.baseHeight(x, z) < py - r - 2) break;   // reached open water
+          if (Math.abs(x) > 520 || Math.abs(z) > 520) break;
+        }
+        this.#carve(pts, r);
+      });
+    });
+    for (const t of this.map.tunnels) this.#carve(t.pts, t.r);
+  }
+
+  #findTops() {
+    for (let c = 0; c < NX * NX; c++) {
+      let j = NY - 1;
+      while (j > 0 && this.field[j * NX * NX + c] > 0) j--;
+      const a = this.field[j * NX * NX + c], b = j < NY - 1 ? this.field[(j + 1) * NX * NX + c] : 1;
+      this.top[c] = Y0 + (j + clamp(a / (a - b || 1), 0, 1)) * CELL;
+    }
+  }
+
+  #placeCrates() {
+    const out = this.chambers.map((c) => ({ x: c.x, y: c.y, z: c.z }));
+    for (const s of this.map.shelves) out.push({ x: s.x, y: Math.min(-14, this.topAt(s.x, s.z) + 13), z: s.z });
+    return out;
+  }
+
+  /** Opposite starting points with matching depth and room to move. */
+  #findSpawns() {
+    let best = null;
+    for (let n = 0; n < 60; n++) {
+      const a = (n / 60) * Math.PI, pair = [a, a + Math.PI].map((q) => {
+        const x = Math.sin(q) * 445, z = Math.cos(q) * 445;
+        let ground = -400;
+        for (let dx = -36; dx <= 36; dx += 12) for (let dz = -36; dz <= 36; dz += 12) ground = Math.max(ground, this.topAt(x + dx, z + dz));
+        return { x, z, ground, y: clamp(ground + 24, -115, -16), yaw: Math.atan2(-x, -z) };
+      });
+      const cost = Math.abs(pair[0].ground - pair[1].ground) + 3 * Math.max(0, pair[0].ground + 42, pair[1].ground + 42)
+        + (this.clear(pair[0], pair[1]) ? 200 : 0);
+      if (!best || cost < best.cost) best = { cost, pair };
+    }
+    return best.pair;
+  }
+
+  /** Approximate distance to rock at a point; negative inside rock. */
+  sample(x, y, z) {
+    const over = y > 0 ? y : 0;
+    const fx = clamp((x + HALF) / CELL, 0, NX - 1.001), fy = clamp((y - Y0) / CELL, 0, NY - 1.001), fz = clamp((z + HALF) / CELL, 0, NX - 1.001);
+    const i = fx | 0, j = fy | 0, k = fz | 0, u = fx - i, v = fy - j, w = fz - k;
+    const f = this.field, c = (j * NX + k) * NX + i, up = NX * NX;
+    const a = lerp(lerp(f[c], f[c + 1], u), lerp(f[c + NX], f[c + NX + 1], u), w);
+    const b = lerp(lerp(f[c + up], f[c + up + 1], u), lerp(f[c + up + NX], f[c + up + NX + 1], u), w);
+    return lerp(a, b, v) + over;
+  }
+
+  /** Unit vector pointing away from rock. */
+  normal(x, y, z, out = [0, 0, 0], e = 3) {
+    const nx = this.sample(x + e, y, z) - this.sample(x - e, y, z);
+    const ny = this.sample(x, y + e, z) - this.sample(x, y - e, z);
+    const nz = this.sample(x, y, z + e) - this.sample(x, y, z - e);
+    const l = Math.hypot(nx, ny, nz) || 1;
+    out[0] = nx / l; out[1] = ny / l; out[2] = nz / l;
+    return out;
+  }
+
+  #grid2(a, x, z) {
+    const fx = clamp((x + HALF) / CELL, 0, NX - 1.001), fz = clamp((z + HALF) / CELL, 0, NX - 1.001);
+    const i = fx | 0, k = fz | 0, u = fx - i, w = fz - k, c = k * NX + i;
+    return lerp(lerp(a[c], a[c + 1], u), lerp(a[c + NX], a[c + NX + 1], u), w);
+  }
+  topAt(x, z) { return this.#grid2(this.top, x, z); }
+  sandAt(x, z) { return this.#grid2(this.sand, x, z); }
+  reefAt(x, z) { return this.#grid2(this.reef, x, z); }
+
+  /** How much coral hides something at this point, 0..1. */
+  cover(x, y, z) { return this.reefAt(x, z) * smooth(42, 20, y - this.topAt(x, z)); }
+
+  /** 1 in open water, falling to 0 under a cave roof. */
+  skyAt(x, y, z) {
+    let open = 0;
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) open += smooth(16, 2, this.topAt(x + a * 9, z + b * 9) - y);
+    return open / 9;
+  }
+
+  /** Distance travelled from a towards b before hitting rock, or Infinity if the way is clear. */
+  raycast(ax, ay, az, bx, by, bz, margin = 0) {
+    const dx = bx - ax, dy = by - ay, dz = bz - az, len = Math.hypot(dx, dy, dz) || 1e-6;
+    for (let t = 0; t < len;) {
+      const d = this.sample(ax + (dx * t) / len, ay + (dy * t) / len, az + (dz * t) / len) - margin;
+      if (d <= 0) return t;
+      t += clamp(d * 0.6, 1.2, 9);
+    }
+    return Infinity;
+  }
+  clear(a, b) { return this.raycast(a.x, a.y, a.z, b.x, b.y, b.z) === Infinity; }
+
+  /** Rock directly below a point. */
+  floorBelow(x, y, z) {
+    for (let d = 0; d < 320; d += 3) if (this.sample(x, y - d, z) <= 0) return y - d;
+    return Y0;
+  }
+}

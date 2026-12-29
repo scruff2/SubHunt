@@ -1,0 +1,146 @@
+import { MAPS } from '../shared/maps.js';
+import { ORDERS, forward } from '../shared/sim.js';
+import { Ocean } from './gfx/ocean.js';
+import { Net } from './net.js';
+import { Game } from './game.js';
+import { Hud } from './hud.js';
+import { Sound } from './audio.js';
+
+const $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)];
+const store = { get: (k, d) => localStorage.getItem('subhunt-' + k) ?? d, set: (k, v) => localStorage.setItem('subhunt-' + k, v) };
+const sound = new Sound(), hud = new Hud(), LEVELS = ['high', 'medium', 'low'];
+let ocean, game = null, room = null, map = 0, online = true, creak = 20, beep = 0, contacts = new Set(), hurt = 0;
+
+// ---- start-up --------------------------------------------------------------------
+function loading(text, part = 0) { $('#loading').hidden = !text; $('#loading p').textContent = text ?? ''; $('#loading b').style.width = part * 100 + '%'; }
+loading('Sounding the sea floor');
+await new Promise((r) => setTimeout(r, 30));
+try { ocean = new Ocean($('#view')); } catch (e) { console.error(e); loading(null); $('#menuError').textContent = "SubHunt needs WebGL 2, which this browser or graphics card isn't providing. Try an up-to-date Chrome, Edge or Firefox."; throw e; }
+
+function guessQuality() {
+  const gl = ocean.renderer.getContext(), x = gl.getExtension('WEBGL_debug_renderer_info'), name = x ? gl.getParameter(x.UNMASKED_RENDERER_WEBGL) : '';
+  return /SwiftShader|Basic Render|llvmpipe/i.test(name) ? 'low' : /NVIDIA|GeForce|RTX|Radeon RX|Arc\(TM\) [AB]|Apple M/i.test(name) ? 'high' : 'medium';
+}
+function setQuality(q) { ocean.pipeline.scale = 1; ocean.pipeline.setQuality(q); labels(); }
+function labels() { $$('[data-act=quality]').forEach((b) => (b.textContent = `Graphics: ${ocean.pipeline.name}`)); $$('[data-act=sound]').forEach((b) => (b.textContent = `Sound: ${sound.muted ? 'off' : 'on'}`)); }
+setQuality(LEVELS.includes(store.get('quality')) ? store.get('quality') : guessQuality());
+
+$('#name').value = store.get('name', '');
+$('#maps').replaceChildren(...MAPS.map((m, i) => { const b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'radio'); b.append(m.name, Object.assign(document.createElement('small'), { textContent: m.blurb })); b.onclick = () => pickMap(i); return b; }));
+let sceneLoad = Promise.resolve();
+const loadScene = (i) => (sceneLoad = sceneLoad.then(async () => { if (ocean.world?.index === i) return; loading('Sounding the sea floor'); await new Promise((r) => setTimeout(r, 20)); await ocean.load(i, (p) => loading('Sounding the sea floor', p)); loading(null); }));
+function pickMap(i) { map = i; [...$('#maps').children].forEach((b, n) => b.setAttribute('aria-checked', n === i)); if (!game) loadScene(i); }
+
+// ---- server messages ----------------------------------------------------------------
+const net = new Net({
+  link(up) { online = up; if (game) hud.hold('link', up ? null : 'Connection lost. Reconnecting…'); },
+  err({ msg }) { const was = !!game; toMenu(); $('#menuError').textContent = msg === 'gone' ? 'That game has ended.' : msg; if (was || msg === 'gone') history.replaceState(null, '', location.pathname); $('#create').disabled = $('#solo').disabled = false; $('#hostBox').hidden = false; },
+  async joined(m) {
+    await loadScene(m.map); if (game?.net === net && game.slot === m.slot && game.world === ocean.world) return;
+    game = new Game(ocean, net, m.slot); contacts.clear(); document.body.className = 'playing'; $('#hud').hidden = false; $('#menuError').textContent = ''; $('#create').disabled = $('#solo').disabled = false;
+    $('#roomCode').textContent = m.code; history.replaceState(null, '', `?room=${m.code}`); hud.timed = []; hud.held.clear(); if (room) onRoom(room); document.activeElement?.blur();
+  },
+  room: onRoom,
+  s(m) { game?.onSnapshot(m); },
+  ev(m) { if (game) onEvent(m); },
+});
+
+function onRoom(m) {
+  const before = room; room = m; if (!game) return; const me = game.slot, foe = m.players[1 - me];
+  game.paused = m.paused; hud.names(m, me); $('#lobby').hidden = m.phase !== 'waiting'; $('#practice').hidden = m.phase !== 'practice'; $('#result').hidden = m.phase !== 'matchEnd';
+  if (m.phase === 'countdown' && !(before?.phase === 'countdown' && before.round === m.round)) { if (before?.round !== m.round || before?.phase !== 'play') { game.newRound(); sound.klaxon(); } }
+  if (m.phase === 'waiting' && before?.phase !== 'waiting') game.newRound();
+  hud.hold('paused', m.paused ? `${foe?.name ?? 'Your opponent'} lost the connection. Waiting for them…` : null, '');
+  if (m.phase === 'roundEnd') {
+    const { winner, reason } = m.last, won = winner === me; const why = { enemy: won ? 'Enemy destroyed' : 'You were hit', ram: won ? 'You rammed them under' : 'They rammed you under', rock: won ? 'They wrecked on the rocks' : 'You wrecked on the rocks', pressure: won ? 'The deep crushed them' : 'The deep crushed your hull', time: won ? 'Time: your hull was stronger' : 'Time: their hull was stronger' }[reason];
+    hud.banner(winner === null ? 'Round drawn' : won ? 'Round won' : 'Round lost', winner === null ? (reason === 'time' ? 'Time ran out with both hulls equal' : 'You sank each other') : why);
+  } else if (m.phase !== 'countdown') hud.banner(null);
+  if (m.phase === 'matchEnd') {
+    const { winner, reason } = m.result, won = winner === me; $('#result h2').textContent = winner === null ? 'A draw' : won ? 'Victory' : 'Defeat'; $('#result p').textContent = reason === 'left' ? 'Your opponent left the game.' : winner === null ? 'Neither captain got the better of the other.' : won ? 'The sea is yours.' : 'They hunted you down.';
+    const t = $('#result table'); t.replaceChildren(); if (foe) for (const row of [['', 'You', foe.name], ['Rounds won', m.players[me].wins, foe.wins], ...[['Torpedoes fired', 'fired'], ['Hits', 'hits'], ['Damage dealt', 'damage']].map(([n, k]) => [n, m.players[me].stats[k], foe.stats[k]])]) { const tr = t.insertRow(); for (const c of row) tr.insertCell().textContent = c; }
+    const b = $('#rematch'); b.textContent = !foe ? 'Wait for another opponent' : m.players[me].rematch ? `Waiting for ${foe.name}` : foe.rematch ? `Accept ${foe.name}'s rematch` : 'Rematch'; b.disabled = !!foe && m.players[me].rematch;
+  }
+}
+
+function onEvent(e) {
+  const s = game.shown, near = (o) => Math.hypot(o.x - s.x, o.y - s.y, o.z - s.z);
+  switch (e.e) {
+    case 'boom': ocean.explosion(e.x, e.y, e.z, e.s); sound.boom(near(e)); break;
+    case 'launch': { sound.launch(); const f = forward(s.yaw, s.pitch); ocean.effects.bubbles(s.x + f[0] * 15, s.y + f[1] * 15, s.z + f[2] * 15, 90, 2, 9, 0.6); break; }
+    case 'incoming': hud.say('Torpedo launch heard', 'bad', 2.5); sound.alarm(); break;
+    case 'ping': ocean.ping(e.own ? 0 : 1, e.own, e.x, e.y, e.z); sound.ping(e.own); if (!e.own) hud.say('Enemy ping: they are looking for you', 'bad'); break;
+    case 'echo': sound.echoBack(); hud.say(`Echo: submarine at ${e.d} m`, 'good'); break;
+    case 'hit': sound.hit(); hurt = 1; ocean.shake = 3; break;
+    case 'scored': hud.say('Hit!', 'good', 2.5); break;
+    case 'target': hud.say(`Hit! Target hull at ${e.hull}%`, 'good', 3); break;
+    case 'newtarget': game.wrecks[e.slot] = null; hud.say('New target nearby. Ping (Q) to find it.', '', 5); break;
+    case 'bump': sound.bump(); hurt = Math.max(hurt, 0.4); ocean.shake = Math.max(ocean.shake, 1.2); hud.say('Struck rock', 'bad', 2); break;
+    case 'rammed': sound.hit(); hurt = Math.max(hurt, 0.6); ocean.shake = Math.max(ocean.shake, 2); hud.say('Collision!', 'bad', 2); break;
+    case 'aground': sound.sand(); ocean.shake = 1; ocean.effects.silt(s.x, s.y - 3, s.z, 26, 6, 10, [0.7, 0.62, 0.45]); break;
+    case 'afloat': sound.sand(); hud.say('Free of the sand', 'good'); break;
+    case 'minelaid': sound.burst(300, 90, 0.4, 0.3); break;
+    case 'decoy': sound.burst(2600, 700, 1.4, 0.2); break;
+    case 'supply': sound.supply(); hud.say('Supplies aboard: hull repaired, weapons restocked', 'good', 3.5); break;
+    case 'sweep': sound.klaxon(); hud.say('Both submarines revealed', '', 3); break;
+    case 'sunk': game.onSunk(e); if (room?.phase === 'practice' && e.slot !== game.slot) hud.say('Target destroyed', 'good', 4); else if (['waiting', 'practice'].includes(room?.phase)) hud.say('Your sub was lost. A new one is ready.', '', 4); break;
+  }
+}
+
+function toMenu() {
+  game = null; room = null; document.body.className = 'menu'; for (const id of ['#hud', '#lobby', '#practice', '#result', '#chart']) $(id).hidden = true; hud.banner(null); $('#pause').close(); ocean.sub(0, null, 0); ocean.sub(1, null, 0); for (const k of ['torpedo', 'mine']) ocean.sweepProps(k); sound.engine(0);
+}
+
+// ---- menus ---------------------------------------------------------------------------
+const myName = () => { store.set('name', $('#name').value.trim()); return $('#name').value.trim(); };
+const start = (practice) => { sound.start(); $('#menuError').textContent = ''; $('#create').disabled = $('#solo').disabled = true; net.seat = null; net.open({ t: 'create', name: myName(), map, practice }); };
+$('#create').onclick = () => start(false); $('#solo').onclick = () => start(true);
+$('#joinForm').onsubmit = (e) => { e.preventDefault(); const code = $('#code').value.trim().toUpperCase(); if (code.length !== 4) return ($('#menuError').textContent = 'The code is four letters.'); sound.start(); $('#menuError').textContent = ''; net.seat = null; net.open({ t: 'join', code, name: myName() }); };
+$('#copy').onclick = async () => { const link = location.href; try { await navigator.clipboard.writeText(link); $('#copy').textContent = 'Link copied'; } catch { prompt('Copy this link:', link); } setTimeout(() => ($('#copy').textContent = 'Copy invite link'), 2500); };
+$('#rematch').onclick = () => net.send({ t: room?.players[1 - game.slot] ? 'rematch' : 'wait' });
+const acts = {
+  quality() { const q = LEVELS[(LEVELS.indexOf(ocean.pipeline.name) + 1) % 3]; store.set('quality', q); setQuality(q); }, sound() { sound.toggle(); labels(); }, resume() { $('#pause').close(); },
+  leave() { net.leave(); history.replaceState(null, '', location.pathname); toMenu(); },
+};
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-act],[data-open]'); if (!b) return; if (b.dataset.act) acts[b.dataset.act](); else { $('#pause').close(); $('#' + b.dataset.open).showModal(); } b.blur(); });
+
+// ---- controls --------------------------------------------------------------------------
+const HELD = ['KeyA', 'KeyD', 'KeyR', 'KeyF', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'], ACTION = { Space: 'fire', KeyQ: 'ping', KeyE: 'mine', KeyX: 'decoy' };
+addEventListener('keydown', (e) => {
+  if (!game || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('dialog[open]')) return;
+  if (HELD.includes(e.code)) { game.keys.add(e.code); e.preventDefault(); return; }
+  if (e.repeat) { if (e.code === 'Space') e.preventDefault(); return; }
+  if (e.code === 'KeyW') game.order = Math.min(ORDERS.length - 1, game.order + 1); else if (e.code === 'KeyS') game.order = Math.max(0, game.order - 1);
+  else if (ACTION[e.code]) { if (e.code === 'Space' && document.activeElement?.tagName === 'BUTTON') return; e.preventDefault(); net.send({ t: ACTION[e.code] }); if (e.code === 'Space' && !game.latest?.tubes.includes(0)) hud.say(game.latest?.tubes.every((t) => t < 0) ? 'No torpedoes left. Find supplies.' : 'Reloading', '', 1.5); }
+  else if (e.code === 'KeyL') game.lamp = !game.lamp; else if (e.code === 'KeyM') $('#chart').hidden = !$('#chart').hidden; else if (e.code === 'KeyH') $('#help').showModal();
+  else if (e.code === 'Escape') { if (!$('#chart').hidden) $('#chart').hidden = true; else $('#pause').showModal(); e.preventDefault(); }
+});
+addEventListener('keyup', (e) => game?.keys.delete(e.code)); addEventListener('blur', () => game?.keys.clear());
+const view = $('#view');
+view.onpointerdown = (e) => { if (!game) return; view.setPointerCapture(e.pointerId); game.view.held = true; sound.start(); }; view.onpointermove = (e) => { if (game?.view.held) game.drag(e.movementX, e.movementY); };
+view.onpointerup = view.onpointercancel = () => { if (game) game.view.held = false; }; view.addEventListener('wheel', (e) => { game?.zoom(e.deltaY); e.preventDefault(); }, { passive: false });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { game?.keys.clear(); if (game) net.send({ t: 'in', s: game.seq, o: game.order, r: 0, v: 0 }); } });
+
+// ---- the frame loop ---------------------------------------------------------------------
+/** Behind the menu, a sub idles past a coral head. */
+function showcase(t, dt) {
+  const w = ocean.world, h = w.coralHeads.reduce((a, b) => (Math.hypot(a.x - w.map.shelves[0].x, a.z - w.map.shelves[0].z) < Math.hypot(b.x - w.map.shelves[0].x, b.z - w.map.shelves[0].z) ? a : b));
+  const a = t * 0.045, y = Math.min(-9, Math.max(h.y + h.tall + 7, w.topAt(h.x + Math.cos(a) * 34, h.z + Math.sin(a) * 34) + 9)); showcase.y = showcase.y === undefined ? y : showcase.y + (y - showcase.y) * Math.min(1, dt * 0.7);
+  const s = { x: h.x + Math.cos(a) * 34, y: showcase.y, z: h.z + Math.sin(a) * 34, yaw: -a, pitch: 0, speed: 2, yr: 0 }; ocean.sub(0, s, dt, 1); ocean.sub(1, null, dt);
+  const q = a + 0.42; let cx = h.x + Math.cos(q) * 62, cz = h.z + Math.sin(q) * 62; ocean.camera.position.set(cx, Math.min(-3, Math.max(s.y - 2, w.topAt(cx, cz) + 5)), cz); ocean.camera.lookAt(s.x, s.y + 1, s.z); ocean.camera.rotateY(0.24);
+}
+let last = performance.now();
+function frame(now) {
+  requestAnimationFrame(frame); const ms = now - last, dt = Math.min(0.1, ms / 1000); last = now; if (!ocean.world) return;
+  if (game && game.world === ocean.world) {
+    game.update(dt); if (game.latest) { hud.update(game, ocean.camera); if (!$('#chart').hidden) hud.chart(game); }
+    const m = game.latest, s = game.shown; sound.engine(game.live ? s.speed : 0); if (hud.danger && (beep -= dt) < 0) { sound.alarm(); beep = Math.max(0.28, Math.min(1.2, hud.danger / 170)); }
+    if (s.y < -190 && (creak -= dt) < 0) { sound.creak(); creak = 5 + Math.random() * 12; }
+    if (m) { for (const c of m.c) if (!contacts.has(c.id)) { contacts.add(c.id); sound.contact(); } contacts = new Set(m.c.map((c) => c.id)); if (m.ph === 'countdown' && room?.phase === 'countdown') hud.banner(String(Math.max(1, Math.ceil(m.tm))), `Round ${room?.round ?? 1}`); }
+  } else showcase(now / 1000, dt);
+  hurt *= Math.exp(-1.5 * dt); const low = game?.latest && game.latest.hull < 30 ? 0.16 + 0.1 * Math.sin(now / 260) : 0; ocean.render(dt, { hurt: Math.max(hurt, low) }); ocean.pipeline.adapt();
+}
+requestAnimationFrame(frame);
+
+const invited = new URLSearchParams(location.search).get('room')?.toUpperCase();
+pickMap(0); if (invited) { $('#code').value = invited; $('#hostBox').hidden = true; if (net.seat?.code === invited) net.open({ t: 'resume', ...net.seat }); }
+if (location.hostname === 'localhost') window.subhunt = { get game() { return game; }, ocean, hud, net };

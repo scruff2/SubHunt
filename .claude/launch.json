@@ -1,0 +1,1 @@
+{ "version": "0.0.1", "configurations": [ { "name": "subhunt", "runtimeExecutable": "node", "runtimeArgs": ["server/index.js"], "port": 8090, "url": "http://localhost:8090" } ] }

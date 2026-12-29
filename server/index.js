@@ -1,0 +1,147 @@
+// SubHunt server: serves the page and runs the matches. Configure with environment variables:
+//   PORT (default 8090), HOST (default 0.0.0.0), BASE_PATH (default /subhunt)
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import zlib from 'node:zlib';
+import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { WebSocketServer } from 'ws';
+import { MAPS } from '../shared/maps.js';
+import { World } from '../shared/world.js';
+import { DT } from '../shared/sim.js';
+import { Room } from './room.js';
+
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp' };
+const MOUNTS = [
+  ['/vendor/addons/', 'node_modules/three/examples/jsm'],
+  ['/vendor/', 'node_modules/three/build'],
+  ['/shared/', 'shared'],
+  ['/', 'public'],
+];
+
+export function startServer({ port = 8090, host = '0.0.0.0', base = '/subhunt', maxRooms = 60 } = {}) {
+  base = base.replace(/\/+$/, '');
+  const worlds = MAPS.map((_, i) => new World(i));
+  const rooms = new Map();
+  const cache = new Map();
+
+  // The proxy may pass /subhunt through or strip it; accept both.
+  const local = (url) => {
+    const p = url.split('?')[0];
+    return base && (p === base || p.startsWith(base + '/')) ? p.slice(base.length) : p;
+  };
+
+  function load(file) {
+    const stat = fs.statSync(file);
+    let hit = cache.get(file);
+    if (!hit || hit.mtime !== stat.mtimeMs) {
+      const body = fs.readFileSync(file), ext = path.extname(file);
+      hit = { mtime: stat.mtimeMs, body, type: TYPES[ext], etag: `"${crypto.createHash('sha1').update(body).digest('hex').slice(0, 16)}"`, gz: /html|js|css|svg/.test(ext) ? zlib.gzipSync(body) : null };
+      cache.set(file, hit);
+    }
+    return hit;
+  }
+
+  const server = http.createServer((req, res) => {
+    const end = (code, text, headers = {}) => { res.writeHead(code, { 'Content-Type': 'text/plain; charset=utf-8', ...headers }); res.end(text); };
+    if (req.method !== 'GET' && req.method !== 'HEAD') return end(405, 'Method not allowed');
+    if (base && req.url.split('?')[0] === base) return end(301, '', { Location: base + '/' + (req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '') });
+    let p;
+    try { p = decodeURIComponent(local(req.url)); } catch { return end(400, 'Bad request'); }
+    if (p === '/healthz') return end(200, `ok ${rooms.size} rooms`);
+    if (p === '/' || p === '') p = '/index.html';
+    const [prefix, dir] = MOUNTS.find(([m]) => p.startsWith(m)) ?? [];
+    const folder = dir && path.join(ROOT, dir), file = dir && path.join(folder, p.slice(prefix.length));
+    if (!file || !file.startsWith(folder + path.sep) || !TYPES[path.extname(file)]) return end(404, 'Not found');
+    let hit;
+    try { hit = load(file); } catch { return end(404, 'Not found'); }
+    const headers = { 'Content-Type': hit.type, ETag: hit.etag, 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff', Vary: 'Accept-Encoding' };
+    if (req.headers['if-none-match'] === hit.etag) { res.writeHead(304, headers); return res.end(); }
+    const gz = hit.gz && /\bgzip\b/.test(req.headers['accept-encoding'] ?? '');
+    if (gz) headers['Content-Encoding'] = 'gzip';
+    const body = gz ? hit.gz : hit.body;
+    headers['Content-Length'] = body.length;
+    res.writeHead(200, headers);
+    res.end(req.method === 'HEAD' ? undefined : body);
+  });
+
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 });
+  server.on('upgrade', (req, socket, head) => {
+    socket.on('error', () => {});
+    let sameSite = false;
+    try { sameSite = !req.headers.origin || new URL(req.headers.origin).host === (req.headers['x-forwarded-host'] ?? req.headers.host); } catch { /* malformed origin */ }
+    if (local(req.url) !== '/ws' || !sameSite) return socket.end('HTTP/1.1 404 Not Found\r\n\r\n');
+    wss.handleUpgrade(req, socket, head, (ws) => connect(ws));
+  });
+
+  const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ';
+  const newCode = () => { for (;;) { let c = ''; for (let i = 0; i < 4; i++) c += LETTERS[crypto.randomInt(LETTERS.length)]; if (!rooms.has(c)) return c; } };
+  const cleanName = (n, fallback) => (typeof n === 'string' ? n.replace(/[^\p{L}\p{N} ._'-]/gu, '').trim().slice(0, 16) : '') || fallback;
+
+  function connect(ws) {
+    let room = null, me = null, budget = 120;
+    const send = (m) => { if (ws.readyState === 1 && (m.t !== 's' || ws.bufferedAmount < 200000)) ws.send(JSON.stringify(m)); };
+    const fail = (msg) => send({ t: 'err', msg });
+    ws.alive = true;
+    ws.on('pong', () => { ws.alive = true; });
+    const refill = setInterval(() => { budget = Math.min(120, budget + 60); }, 1000);
+
+    ws.on('message', (raw, binary) => {
+      if (binary || --budget < 0) return;
+      let m;
+      try { m = JSON.parse(raw); } catch { return; }
+      if (!m || typeof m !== 'object') return;
+      if (m.t === 'hb') return send({ t: 'hb', c: m.c });
+      if (me) {
+        if (m.t === 'leave') { room.leave(me); room = me = null; } else room.handle(me, m);
+        return;
+      }
+      if (m.t === 'create') {
+        if (rooms.size >= maxRooms) return fail('The server is full. Try again in a few minutes.');
+        const code = newCode();
+        room = new Room(code, worlds[Number.isInteger(m.map) && worlds[m.map] ? m.map : 0], Math.random, m.practice === true);
+        rooms.set(code, room);
+        me = room.join(cleanName(m.name, 'Captain 1'), send);
+      } else if (m.t === 'join' || m.t === 'resume') {
+        const found = rooms.get(String(m.code ?? '').toUpperCase());
+        if (!found) return fail(m.t === 'join' ? 'No game with that code. Check it with your opponent.' : 'gone');
+        const seat = m.t === 'join' ? found.join(cleanName(m.name, 'Captain 2'), send) : found.resume(String(m.token), send);
+        if (!seat) return fail(m.t === 'join' ? 'That game already has two players.' : 'gone');
+        room = found; me = seat; seat.socket = ws;
+      }
+      if (me) me.socket = ws;
+    });
+    ws.on('close', () => { clearInterval(refill); if (me && me.socket === ws) room.drop(me); });
+    ws.on('error', () => {});
+  }
+
+  // Fixed 30 Hz simulation that catches up after a hiccup.
+  let last = performance.now(), owed = 0;
+  const loop = setInterval(() => {
+    const now = performance.now();
+    owed = Math.min(owed + (now - last) / 1000, 0.25); last = now;
+    for (; owed >= DT; owed -= DT) for (const [code, room] of rooms) {
+      try { room.step(); } catch (e) { console.error(`room ${code}:`, e); rooms.delete(code); for (const p of room.players) p?.socket?.close(); }
+    }
+  }, 10);
+  const sweep = setInterval(() => {
+    for (const ws of wss.clients) { if (!ws.alive) { ws.terminate(); continue; } ws.alive = false; ws.ping(); }
+    for (const [code, room] of rooms) { room.idle = room.empty ? room.idle + 15 : 0; if (room.idle >= 60) rooms.delete(code); }
+  }, 15000);
+
+  const ready = new Promise((ok, no) => { server.once('error', no); server.listen(port, host, () => ok(server.address().port)); });
+  return { ready, rooms, close() { clearInterval(loop); clearInterval(sweep); for (const c of wss.clients) c.terminate(); return new Promise((r) => server.close(r)); } };
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+  const base = process.env.BASE_PATH ?? '/subhunt', host = process.env.HOST ?? '0.0.0.0';
+  const app = startServer({ port: Number(process.env.PORT ?? 8090), host, base });
+  app.ready.then((port) => {
+    console.log(`SubHunt is running:  http://localhost:${port}${base}/`);
+    if (host === '0.0.0.0') for (const list of Object.values(os.networkInterfaces())) for (const a of list) if (a.family === 'IPv4' && !a.internal) console.log(`  on your network:   http://${a.address}:${port}${base}/`);
+  }, (e) => { console.error(e.code === 'EADDRINUSE' ? 'That port is already in use. Set PORT to another number.' : e); process.exit(1); });
+  for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { app.close(); setTimeout(() => process.exit(0), 300); });
+}

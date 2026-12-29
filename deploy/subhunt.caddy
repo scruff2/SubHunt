@@ -1,0 +1,6 @@
+# https://buracao.com/subhunt/ -> the SubHunt server.
+# Installed as /etc/caddy/buracao.com.d/subhunt.caddy, which the buracao.com site imports.
+redir /subhunt /subhunt/ permanent
+handle_path /subhunt/* {
+	reverse_proxy 127.0.0.1:3020
+}

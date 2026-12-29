@@ -34,6 +34,8 @@ export class Room {
   /** With `practice`, one player hunts stationary targets that never shoot back. */
   constructor(code, world, random = Math.random, practice = false) {
     Object.assign(this, { code, world, random, practice, players: [null, null], tick: 0, time: 0, phase: 'waiting', timer: 0, round: 0, paused: false, idle: 0 });
+    // The number is public and finds the game in the lobby. The code is the secret in an invite link, which opens it without the password.
+    this.number = 0; this.password = null;
     this.clearField();
   }
 
@@ -41,6 +43,15 @@ export class Room {
     this.torpedoes = []; this.mines = []; this.decoys = []; this.nextId = this.nextId ?? 1;
     this.crates = this.world.crates.map((c) => ({ ...c, wait: 0 }));
   }
+
+  /** The game's row in the lobby, or null when there is nothing to show. */
+  listing() {
+    const here = this.players.filter((p) => p?.connected && !p.bot);
+    if (this.practice || !here.length || (this.phase === 'matchEnd' && this.players.filter(Boolean).length < 2)) return null;
+    const open = this.phase === 'waiting' && this.players.filter(Boolean).length === 1;
+    return { n: this.number, names: this.players.filter(Boolean).map((p) => p.name), map: this.world.index, open, locked: this.password !== null };
+  }
+  opensWith(password) { return this.password === null || (typeof password === 'string' && password.trim().toLowerCase() === this.password.toLowerCase()); }
 
   // ---- people ----------------------------------------------------------------
 
@@ -53,7 +64,7 @@ export class Room {
     };
     this.players[slot] = p;
     this.outfit(p);
-    send({ t: 'joined', code: this.code, token: p.token, slot, map: this.world.index });
+    send({ t: 'joined', code: this.code, token: p.token, slot, map: this.world.index, password: this.password });
     if (this.practice) { this.addTarget(p); this.setPhase('practice', 0); }
     else if (this.players[0] && this.players[1]) this.startMatch();
     else this.announce();
@@ -80,7 +91,7 @@ export class Room {
     const p = this.players.find((q) => q && q.token === token);
     if (!p) return null;
     p.send = send; p.connected = true; p.away = 0; p.seq = 0;
-    send({ t: 'joined', code: this.code, token, slot: p.slot, map: this.world.index });
+    send({ t: 'joined', code: this.code, token, slot: p.slot, map: this.world.index, password: this.password });
     if (this.paused && this.players.every((q) => q?.connected)) { this.paused = false; if (this.phase === 'play') { this.resumeTo = this.timer; this.setPhase('countdown', 3); } }
     this.announce();
     return p;

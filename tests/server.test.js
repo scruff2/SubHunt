@@ -16,11 +16,41 @@ test('serves the game under /subhunt and runs a match over WebSockets', async (t
     ws.on('open', () => ok({ ws, log, say: (m) => ws.send(JSON.stringify(m)), until: async (f) => { for (let i = 0; i < 300; i++) { const h = log.find(f); if (h) return h; await new Promise((r) => setTimeout(r, 20)); } throw new Error('timed out'); } }));
   });
   await assert.rejects(open({ headers: { Origin: 'https://evil.example' } }));
-  const a = await open(); a.say({ t: 'create', name: '<b>Ann</b>', map: 1 }); const j = await a.until((m) => m.t === 'joined'); assert.match(j.code, /^[A-Z]{4}$/); assert.equal(j.map, 1);
+  const a = await open(); a.say({ t: 'create', name: '<b>Ann</b>', map: 1 }); const j = await a.until((m) => m.t === 'joined'); assert.match(j.code, /^[A-Z]{6}$/); assert.equal(j.map, 1);
   const c = await open(); c.say({ t: 'join', code: 'ZZZZZ' }); await c.until((m) => m.t === 'err');
   c.say({ t: 'join', code: j.code.toLowerCase(), name: 'Bo' }); await c.until((m) => m.t === 'joined');
   const room = await a.until((m) => m.t === 'room' && m.players[1]); assert.equal(room.players[0].name, 'bAnnb'); assert.equal(room.players[1].name, 'Bo');
   await a.until((m) => m.t === 's' && m.ph === 'play');
   c.ws.terminate(); await a.until((m) => m.t === 'room' && m.paused);
   const d = await open(); const tok = c.log.find((m) => m.t === 'joined').token; d.say({ t: 'resume', code: j.code, token: tok }); await d.until((m) => m.t === 'joined'); await a.until((m) => m.t === 'room' && !m.paused && m.phase === 'countdown' && m.timer === 3);
+});
+
+test('lobby: lists open games, asks for passwords, and never gives away the link code', async (t) => {
+  const app = startServer({ port: 0, host: '127.0.0.1' }); const port = await app.ready; t.after(() => app.close());
+  const games = async () => (await fetch(`http://127.0.0.1:${port}/subhunt/games`)).json();
+  const open = (ip = '10.0.0.1') => new Promise((ok, no) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/subhunt/ws`, { headers: { 'X-Forwarded-For': ip } }), log = []; ws.on('message', (m) => log.push(JSON.parse(m))); ws.on('error', no);
+    ws.on('open', () => ok({ ws, log, say: (m) => ws.send(JSON.stringify(m)), next: async (...kinds) => { for (let i = 0; i < 300; i++) { const n = log.findIndex((m) => kinds.includes(m.t)); if (n >= 0) return log.splice(n, 1)[0]; await new Promise((r) => setTimeout(r, 10)); } throw new Error('timed out'); } }));
+  });
+  assert.deepEqual(await games(), []);
+  const a = await open(), b = await open(), solo = await open();
+  a.say({ t: 'create', name: 'Ann', map: 2 }); await a.next('joined');
+  solo.say({ t: 'create', name: 'Sol', practice: true, password: 'abcd' }); await solo.next('joined');
+  b.say({ t: 'create', name: 'Bea', password: 'no' }); assert.match((await b.next('err')).msg, /4 to 10/);
+  b.say({ t: 'create', name: 'Bea', password: 'Shark7' }); const secret = await b.next('joined'); assert.equal(secret.password, 'Shark7');
+  const list = await games(); assert.deepEqual(list, [{ n: 1, names: ['Ann'], map: 2, open: true, locked: false }, { n: list[1].n, names: ['Bea'], map: 0, open: true, locked: true }], 'practice games stay out, and no code or password is shown');
+
+  const c = await open('10.0.0.2'); c.say({ t: 'join', n: list[1].n }); assert.equal((await c.next('err')).why, 'password');
+  c.say({ t: 'join', n: list[1].n, password: 'wrong' }); assert.match((await c.next('err')).msg, /wrong/);
+  c.say({ t: 'join', n: list[1].n, name: 'Cy', password: ' shark7 ' }); await c.next('joined');
+  const d = await open('10.0.0.3'); d.say({ t: 'join', n: list[1].n, password: 'shark7' }); assert.match((await d.next('err')).msg, /just joined/);
+  d.say({ t: 'join', n: 1, name: 'Di' }); await d.next('joined');
+  assert.deepEqual((await games()).map((g) => [g.names.join(), g.open]), [['Ann,Di', false], ['Bea,Cy', false]]);
+
+  // A link opens a locked game without the password; guessing runs out of tries, for that address only.
+  const e = await open('10.0.0.4'); e.say({ t: 'create', name: 'Eve', password: 'Whale8' }); const { code } = await e.next('joined'), n = (await games()).find((g) => g.open).n;
+  const f = await open('10.0.0.5'); for (let i = 0; i < 20; i++) { f.say({ t: 'join', n, password: 'guess' + i }); await f.next('err'); }
+  f.say({ t: 'join', n, password: 'Whale8' }); assert.match((await f.next('err')).msg, /Too many/);
+  const g = await open('10.0.0.6'); g.say({ t: 'join', code, name: 'Gus' }); await g.next('joined');
+  a.ws.terminate(); d.ws.terminate(); await new Promise((r) => setTimeout(r, 100)); assert.ok(!(await games()).some((x) => x.names.includes('Ann')), 'abandoned games are not listed');
 });

@@ -11,7 +11,7 @@ npm start
 ```
 
 Open the address it prints. To learn the controls, pick **Practice alone** and hunt a stationary target.
- One player creates a game and sends the link or four-letter code to the other.
+ One player creates a game, with a password if they like. The other picks it from the list of games, or opens the invite link.
 
 ## How it fits together
 

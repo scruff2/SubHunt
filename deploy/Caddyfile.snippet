@@ -1,6 +1,0 @@
-# Add inside the existing buracao.com { ... } block, beside the /battleship route.
-# Caddy forwards WebSockets on its own; no extra settings are needed.
-	redir /subhunt /subhunt/ 308
-	handle /subhunt/* {
-		reverse_proxy 127.0.0.1:8090
-	}

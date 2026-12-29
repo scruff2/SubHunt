@@ -20,11 +20,16 @@
   <section id="hostBox">
     <h2>Start a game</h2>
     <div id="maps" role="radiogroup" aria-label="Battleground"></div>
+    <label class="field">Password (optional) <input id="newPassword" maxlength="10" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Anyone can join without one"></label>
     <div class="row"><button id="create" class="main">Create game</button><button id="solo">Practice alone</button></div>
   </section>
-  <section>
+  <section id="inviteBox" hidden>
+    <h2>You're invited to a game</h2>
+    <div class="row"><button id="accept" class="main">Join the game</button><button id="decline">See all games</button></div>
+  </section>
+  <section id="joinBox">
     <h2>Join a game</h2>
-    <form id="joinForm"><input id="code" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Code" aria-label="Four-letter game code"><button>Join</button></form>
+    <ul id="games" aria-live="polite"></ul>
   </section>
   <p id="menuError" role="alert"></p>
   <p class="foot"><button class="link" data-open="help">How to play</button><button class="link" data-act="quality"></button><button class="link" data-act="sound"></button></p>
@@ -55,7 +60,7 @@
 
 <div id="lobby" class="card" hidden>
   <h2>Waiting for your opponent</h2>
-  <p>Send them this link, or the code <strong id="roomCode"></strong>.</p>
+  <p id="howJoin"></p>
   <button id="copy" class="main">Copy invite link</button>
   <p class="quiet">The sea is yours until they arrive. Try the controls: <button class="link" data-open="help">how to play</button></p>
 </div>
@@ -67,6 +72,7 @@
 <div id="banner" hidden><h2></h2><p></p></div>
 <div id="result" class="card" hidden><h2></h2><p></p><table></table><div class="row"><button id="rematch" class="main">Rematch</button><button data-act="leave">Leave</button></div></div>
 <div id="chart" class="card" hidden><canvas width="1100" height="1100"></canvas><p class="quiet">Gold: sandbars. Dashed lines: caves. Green: supplies. Red circle: radio report. Close with <kbd>M</kbd></p></div>
+<dialog id="ask"><form id="askForm"><h2>Password needed</h2><p id="askText"></p><input id="password" maxlength="10" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Password"><p id="askError" role="alert"></p><div class="row"><button class="main">Join</button><button type="button" id="askCancel">Cancel</button></div></form></dialog>
 <dialog id="pause"><h2>Game menu</h2><p class="quiet">The match keeps running.</p><button data-act="resume" class="main">Back to the helm</button><button data-open="help">How to play</button><button data-act="quality"></button><button data-act="sound"></button><button data-act="leave">Leave game</button></dialog>
 <dialog id="help">
   <h2>How to play</h2>

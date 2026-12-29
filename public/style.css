@@ -25,11 +25,14 @@ kbd { font: 600 .8em var(--face); border: 1px solid var(--line); border-bottom-w
 #maps { display: grid; gap: 6px; width: 320px; max-width: 100%; }
 #maps button { text-align: left; display: grid; padding: .55em .9em; } #maps small { color: var(--dim); font-size: .88rem; line-height: 1.3; }
 #maps button[aria-checked=true] { border-color: var(--brass); background: rgba(237, 168, 58, .16); }
-#joinForm { display: flex; gap: 8px; } #code { width: 7.2em; text-transform: uppercase; letter-spacing: .18em; }
+#games { display: grid; gap: 6px; width: 320px; max-width: 100%; max-height: 210px; overflow: auto; } #games li { display: flex; justify-content: space-between; align-items: center; gap: 12px; } #games li:not(.quiet) { background: rgba(206, 226, 222, .07); border: 1px solid var(--line); border-radius: 6px; padding: .4em .5em .4em .9em; }
+#games div { display: grid; min-width: 0; } #games b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #games small { color: var(--dim); font-size: .88rem; line-height: 1.3; } #games button { white-space: nowrap; padding: .4em .9em; }
+@media (min-width: 860px) { #menu #joinBox { position: fixed; right: 36px; top: clamp(16px, 4vh, 56px); width: 370px; background: var(--pane); border: 1px solid var(--line); border-radius: 10px; padding: 18px 22px; backdrop-filter: blur(9px); } #games { width: 100%; max-height: 60vh; } }
+#ask { width: 360px; } #askForm { display: grid; gap: 12px; } #askError { color: #ffb09c; } #askError:empty { display: none; }
 #menuError { color: #ffb09c; } #menuError:empty { display: none; } .foot { display: flex; gap: 20px; margin-top: auto; flex-wrap: wrap; }
 
 .card { position: fixed; background: var(--pane); border: 1px solid var(--line); border-radius: 10px; padding: 20px 24px; backdrop-filter: blur(9px); display: grid; gap: 12px; justify-items: start; }
-#lobby, #practice { left: 24px; top: 24px; width: 330px; } #practice { width: 326px; padding: 14px 18px; gap: 8px; font-size: .92rem; } #practice ol { display: grid; gap: 7px; } #roomCode { font-size: 1.35rem; letter-spacing: .16em; color: var(--brass); }
+#lobby, #practice { left: 24px; top: 24px; width: 330px; } #practice { width: 326px; padding: 14px 18px; gap: 8px; font-size: .92rem; } #practice ol { display: grid; gap: 7px; } #howJoin strong { color: var(--brass); font-size: 1.15rem; }
 #result { left: 50%; top: 45%; transform: translate(-50%, -50%); min-width: 400px; } #result h2 { font-size: 2.3rem; line-height: 1; }
 #result table { width: 100%; border-collapse: collapse; } #result td, #result th { padding: 5px 10px; text-align: right; font-weight: 400; border-top: 1px solid var(--line); } #result th:first-child, #result td:first-child { text-align: left; padding-left: 0; } #result tr:first-child * { border: 0; color: var(--dim); }
 .row { display: flex; gap: 10px; }

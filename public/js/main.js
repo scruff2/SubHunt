@@ -34,11 +34,14 @@ function pickMap(i) { map = i; [...$('#maps').children].forEach((b, n) => b.setA
 // ---- server messages ----------------------------------------------------------------
 const net = new Net({
   link(up) { online = up; if (game) hud.hold('link', up ? null : 'Connection lost. Reconnecting…'); },
-  err({ msg }) { const was = !!game; toMenu(); $('#menuError').textContent = msg === 'gone' ? 'That game has ended.' : msg; if (was || msg === 'gone') history.replaceState(null, '', location.pathname); $('#create').disabled = $('#solo').disabled = false; $('#hostBox').hidden = false; },
+  err({ msg, why }) {
+    if (why === 'password' && asking) return askPassword(asking, msg);
+    const was = !!game; toMenu(); $('#menuError').textContent = msg === 'gone' ? 'That game has ended.' : msg; if (was || msg === 'gone' || !$('#inviteBox').hidden) history.replaceState(null, '', location.pathname); $('#create').disabled = $('#solo').disabled = false; invite(null);
+  },
   async joined(m) {
-    await loadScene(m.map); if (game?.net === net && game.slot === m.slot && game.world === ocean.world) return;
+    asking = null; $('#ask').close(); await loadScene(m.map); if (game?.net === net && game.slot === m.slot && game.world === ocean.world) return;
     game = new Game(ocean, net, m.slot); game.onBoom = (b) => onEvent({ e: 'boom', ...b }); game.onSettle = (w) => sound.settle(Math.hypot(w.x - game.shown.x, w.y - game.shown.y, w.z - game.shown.z), w === game.wrecks[game.slot] ? 0 : game.side(w.x, w.z)); contacts.clear(); document.body.className = 'playing'; $('#hud').hidden = false; $('#menuError').textContent = ''; $('#create').disabled = $('#solo').disabled = false;
-    $('#roomCode').textContent = m.code; history.replaceState(null, '', `?room=${m.code}`); hud.timed = []; hud.held.clear(); if (room) onRoom(room); document.activeElement?.blur();
+    $('#howJoin').replaceChildren('Send them the link, or tell them to pick your game in the lobby.', ...(m.password ? [' The password is ', Object.assign(document.createElement('strong'), { textContent: m.password }), '; the link works without it.'] : [])); history.replaceState(null, '', `?room=${m.code}`); hud.timed = []; hud.held.clear(); if (room) onRoom(room); document.activeElement?.blur();
   },
   room: onRoom,
   s(m) { game?.onSnapshot(m); },
@@ -93,14 +96,39 @@ function onEvent(e) {
 }
 
 function toMenu() {
-  game = null; room = null; document.body.className = 'menu'; for (const id of ['#hud', '#lobby', '#practice', '#result', '#chart']) $(id).hidden = true; hud.banner(null); $('#pause').close(); ocean.sub(0, null, 0); ocean.sub(1, null, 0); for (const k of ['torpedo', 'mine']) ocean.sweepProps(k); sound.frame(null, 1);
+  game = null; room = null; document.body.className = 'menu'; refreshGames(); for (const id of ['#hud', '#lobby', '#practice', '#result', '#chart']) $(id).hidden = true; hud.banner(null); $('#pause').close(); ocean.sub(0, null, 0); ocean.sub(1, null, 0); for (const k of ['torpedo', 'mine']) ocean.sweepProps(k); sound.frame(null, 1);
 }
 
 // ---- menus ---------------------------------------------------------------------------
 const myName = () => { store.set('name', $('#name').value.trim()); return $('#name').value.trim(); };
-const start = (practice) => { sound.start(); $('#menuError').textContent = ''; $('#create').disabled = $('#solo').disabled = true; net.seat = null; net.open({ t: 'create', name: myName(), map, practice }); };
-$('#create').onclick = () => start(false); $('#solo').onclick = () => start(true);
-$('#joinForm').onsubmit = (e) => { e.preventDefault(); const code = $('#code').value.trim().toUpperCase(); if (code.length !== 4) return ($('#menuError').textContent = 'The code is four letters.'); sound.start(); $('#menuError').textContent = ''; net.seat = null; net.open({ t: 'join', code, name: myName() }); };
+const start = (practice) => { sound.start(); $('#menuError').textContent = ''; $('#create').disabled = $('#solo').disabled = true; net.seat = null; net.open({ t: 'create', name: myName(), map, practice, ...(practice ? {} : { password: $('#newPassword').value.trim() }) }); };
+$('#create').onclick = () => { if (!/^([\p{L}\p{N}]{4,10})?$/u.test($('#newPassword').value.trim())) { $('#menuError').textContent = 'The password must be 4 to 10 letters or digits.'; return $('#newPassword').focus(); } start(false); };
+$('#newPassword').onkeydown = (e) => { if (e.key === 'Enter') $('#create').click(); }; $('#solo').onclick = () => start(true);
+const join = (how) => { sound.start(); $('#menuError').textContent = ''; net.seat = null; net.open({ t: 'join', name: myName(), ...how }); };
+
+// The list of games keeps itself up to date while the menu is on screen.
+let asking = null, listed = '';
+async function refreshGames() {
+  if (game || document.hidden || $('#joinBox').hidden) return;
+  let list = null; try { const r = await fetch('games', { cache: 'no-store' }); if (r.ok) list = await r.json(); } catch { /* shown below */ }
+  const now = JSON.stringify(list); if (now === listed) return; listed = now;
+  const el = (tag, text, props = {}) => Object.assign(document.createElement(tag), { textContent: text, ...props });
+  $('#games').replaceChildren(...(!list?.length ? [el('li', list ? 'No games yet. Create one, and it appears here for others to join.' : "Can't reach the game server. Trying again…", { className: 'quiet' })] : list.map((g) => {
+    const li = el('li', ''), text = el('div', ''); text.append(el('b', g.names.join(' v ')), el('small', `${MAPS[g.map]?.name ?? ''}, ${!g.open ? 'battle in progress' : g.locked ? 'password needed' : 'open to anyone'}`)); li.append(text);
+    if (g.open) li.append(el('button', g.locked ? '🔒 Join' : 'Join', { ariaLabel: `Join ${g.names[0]}'s game`, onclick: () => (g.locked ? askPassword(g) : join({ n: g.n })) })); return li;
+  })));
+}
+setInterval(refreshGames, 3000); document.addEventListener('visibilitychange', refreshGames);
+function askPassword(g, error = '') {
+  asking = g; $('#askText').textContent = `${g.names[0]}'s game has a password. Ask them for it to join.`; $('#askError').textContent = error; if (!$('#ask').open) { $('#password').value = ''; $('#ask').showModal(); } $('#password').select();
+}
+$('#askForm').onsubmit = (e) => { e.preventDefault(); const password = $('#password').value.trim(); if (!password) return $('#password').focus(); join({ n: asking.n, password }); };
+$('#askCancel').onclick = () => $('#ask').close(); $('#ask').addEventListener('close', () => { if (!game) asking = null; });
+/** Someone who followed a link sees only that game, until they ask for the rest. */
+function invite(code) {
+  $('#inviteBox').hidden = !code; $('#hostBox').hidden = $('#joinBox').hidden = !!code; $('#accept').onclick = () => join({ code }); refreshGames();
+}
+$('#decline').onclick = () => { history.replaceState(null, '', location.pathname); $('#menuError').textContent = ''; invite(null); };
 $('#copy').onclick = async () => { const link = location.href; try { await navigator.clipboard.writeText(link); $('#copy').textContent = 'Link copied'; } catch { prompt('Copy this link:', link); } setTimeout(() => ($('#copy').textContent = 'Copy invite link'), 2500); };
 $('#rematch').onclick = () => net.send({ t: room?.players[1 - game.slot] ? 'rematch' : 'wait' });
 const acts = {
@@ -154,5 +182,5 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 const invited = new URLSearchParams(location.search).get('room')?.toUpperCase();
-pickMap(0); if (invited) { $('#code').value = invited; $('#hostBox').hidden = true; if (net.seat?.code === invited) net.open({ t: 'resume', ...net.seat }); }
+pickMap(0); invite(invited); if (invited && net.seat?.code === invited) net.open({ t: 'resume', ...net.seat });
 if (location.hostname === 'localhost') window.subhunt = { get game() { return game; }, ocean, hud, net };

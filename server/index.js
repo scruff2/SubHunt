@@ -15,6 +15,7 @@ import { Room } from './room.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp' };
+const PASSWORD = /^[\p{L}\p{N}]{4,10}$/u, MAX_PER_IP = 20, MAX_WRONG = 20;      // wrong passwords or codes from one address in ten minutes
 const MOUNTS = [
   ['/vendor/addons/', 'node_modules/three/examples/jsm'],
   ['/vendor/', 'node_modules/three/build'],
@@ -26,7 +27,7 @@ export function startServer({ port = 8090, host = '0.0.0.0', base = '/subhunt', 
   base = base.replace(/\/+$/, '');
   const worlds = MAPS.map((_, i) => new World(i));
   const rooms = new Map();
-  const cache = new Map();
+  const cache = new Map(), perIp = new Map(), wrong = new Map();
 
   // The proxy may pass /subhunt through or strip it; accept both.
   const local = (url) => {
@@ -52,13 +53,17 @@ export function startServer({ port = 8090, host = '0.0.0.0', base = '/subhunt', 
     let p;
     try { p = decodeURIComponent(local(req.url)); } catch { return end(400, 'Bad request'); }
     if (p === '/healthz') return end(200, `ok ${rooms.size} rooms`);
+    if (p === '/games') {      // the lobby: games you can join first, then the ones being played
+      const list = [...rooms.values()].map((r) => r.listing()).filter(Boolean).sort((a, b) => b.open - a.open || a.n - b.n).slice(0, 50);
+      return end(200, JSON.stringify(list), { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+    }
     if (p === '/' || p === '') p = '/index.html';
     const [prefix, dir] = MOUNTS.find(([m]) => p.startsWith(m)) ?? [];
     const folder = dir && path.join(ROOT, dir), file = dir && path.join(folder, p.slice(prefix.length));
     if (!file || !file.startsWith(folder + path.sep) || !TYPES[path.extname(file)]) return end(404, 'Not found');
     let hit;
     try { hit = load(file); } catch { return end(404, 'Not found'); }
-    const headers = { 'Content-Type': hit.type, ETag: hit.etag, 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff', Vary: 'Accept-Encoding' };
+    const headers = { 'Content-Type': hit.type, ETag: hit.etag, 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', Vary: 'Accept-Encoding' };
     if (req.headers['if-none-match'] === hit.etag) { res.writeHead(304, headers); return res.end(); }
     const gz = hit.gz && /\bgzip\b/.test(req.headers['accept-encoding'] ?? '');
     if (gz) headers['Content-Encoding'] = 'gzip';
@@ -74,17 +79,25 @@ export function startServer({ port = 8090, host = '0.0.0.0', base = '/subhunt', 
     let sameSite = false;
     try { sameSite = !req.headers.origin || new URL(req.headers.origin).host === (req.headers['x-forwarded-host'] ?? req.headers.host); } catch { /* malformed origin */ }
     if (local(req.url) !== '/ws' || !sameSite) return socket.end('HTTP/1.1 404 Not Found\r\n\r\n');
-    wss.handleUpgrade(req, socket, head, (ws) => connect(ws));
+    // Caddy puts the visitor's real address last.
+    const ip = req.headers['x-forwarded-for']?.split(',').at(-1).trim() ?? req.socket.remoteAddress;
+    if ((perIp.get(ip) ?? 0) >= MAX_PER_IP) return socket.end('HTTP/1.1 429 Too Many Requests\r\n\r\n');
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      perIp.set(ip, (perIp.get(ip) ?? 0) + 1);
+      ws.on('close', () => { const left = perIp.get(ip) - 1; if (left) perIp.set(ip, left); else perIp.delete(ip); });
+      connect(ws, ip);
+    });
   });
 
   const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ';
-  const newCode = () => { for (;;) { let c = ''; for (let i = 0; i < 4; i++) c += LETTERS[crypto.randomInt(LETTERS.length)]; if (!rooms.has(c)) return c; } };
+  const newCode = () => { for (;;) { let c = ''; for (let i = 0; i < 6; i++) c += LETTERS[crypto.randomInt(LETTERS.length)]; if (!rooms.has(c)) return c; } };
+  const newNumber = () => { const used = new Set([...rooms.values()].map((r) => r.number)); let n = 1; while (used.has(n)) n++; return n; };
   const cleanName = (n, fallback) => (typeof n === 'string' ? n.replace(/[^\p{L}\p{N} ._'-]/gu, '').trim().slice(0, 16) : '') || fallback;
 
-  function connect(ws) {
+  function connect(ws, ip) {
     let room = null, me = null, budget = 120;
     const send = (m) => { if (ws.readyState === 1 && (m.t !== 's' || ws.bufferedAmount < 200000)) ws.send(JSON.stringify(m)); };
-    const fail = (msg) => send({ t: 'err', msg });
+    const fail = (msg, why) => send({ t: 'err', msg, why });
     ws.alive = true;
     ws.on('pong', () => { ws.alive = true; });
     const refill = setInterval(() => { budget = Math.min(120, budget + 60); }, 1000);
@@ -101,13 +114,20 @@ export function startServer({ port = 8090, host = '0.0.0.0', base = '/subhunt', 
       }
       if (m.t === 'create') {
         if (rooms.size >= maxRooms) return fail('The server is full. Try again in a few minutes.');
-        const code = newCode();
+        const code = newCode(), password = typeof m.password === 'string' ? m.password.trim() : '';
+        if (password && !PASSWORD.test(password)) return fail('The password must be 4 to 10 letters or digits.');
         room = new Room(code, worlds[Number.isInteger(m.map) && worlds[m.map] ? m.map : 0], Math.random, m.practice === true);
+        room.number = newNumber(); room.password = (!room.practice && password) || null;
         rooms.set(code, room);
         me = room.join(cleanName(m.name, 'Captain 1'), send);
       } else if (m.t === 'join' || m.t === 'resume') {
-        const found = rooms.get(String(m.code ?? '').toUpperCase());
-        if (!found) return fail(m.t === 'join' ? 'No game with that code. Check it with your opponent.' : 'gone');
+        // Joined by the code in a link, or by the number in the lobby and the password if there is one.
+        const byNumber = m.t === 'join' && m.code === undefined, tries = wrong.get(ip) ?? 0;
+        if (m.t === 'join' && tries >= MAX_WRONG) return fail('Too many wrong tries. Wait ten minutes, or ask your opponent for the link.');
+        const found = byNumber ? [...rooms.values()].find((r) => r.number === m.n && !r.practice) : rooms.get(String(m.code ?? '').toUpperCase());
+        if (!found) { if (m.t === 'join' && !byNumber) wrong.set(ip, tries + 1); return fail(m.t === 'join' ? 'That game has ended.' : 'gone'); }
+        if (byNumber && !found.listing()?.open) return fail('Someone else has just joined that game.');
+        if (byNumber && !found.opensWith(m.password)) { if (m.password) wrong.set(ip, tries + 1); return fail(m.password ? 'That password is wrong. Check it and try again.' : 'That game needs a password.', 'password'); }
         const seat = m.t === 'join' ? found.join(cleanName(m.name, 'Captain 2'), send) : found.resume(String(m.token), send);
         if (!seat) return fail(m.t === 'join' ? 'That game already has two players.' : 'gone');
         room = found; me = seat; seat.socket = ws;
@@ -132,8 +152,10 @@ export function startServer({ port = 8090, host = '0.0.0.0', base = '/subhunt', 
     for (const [code, room] of rooms) { room.idle = room.empty ? room.idle + 15 : 0; if (room.idle >= 60) rooms.delete(code); }
   }, 15000);
 
+  const forgive = setInterval(() => wrong.clear(), 600000);
+
   const ready = new Promise((ok, no) => { server.once('error', no); server.listen(port, host, () => ok(server.address().port)); });
-  return { ready, rooms, close() { clearInterval(loop); clearInterval(sweep); for (const c of wss.clients) c.terminate(); return new Promise((r) => server.close(r)); } };
+  return { ready, rooms, close() { clearInterval(loop); clearInterval(sweep); clearInterval(forgive); for (const c of wss.clients) c.terminate(); return new Promise((r) => server.close(r)); } };
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {

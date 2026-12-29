@@ -1,18 +1,28 @@
-# Copy to /etc/systemd/system/subhunt.service
+# The SubHunt game server, run by systemd beside Buracao and Battleship.
+# Installed by scripts/setup-server.sh as /etc/systemd/system/subhunt.service.
 [Unit]
 Description=SubHunt game server
-After=network.target
+After=network-online.target
+Wants=network-online.target
 
 [Service]
-WorkingDirectory=/opt/subhunt
-ExecStart=/usr/bin/env node server/index.js
-Environment=NODE_ENV=production HOST=127.0.0.1 PORT=8090 BASE_PATH=/subhunt
-DynamicUser=yes
-ProtectSystem=strict
-ProtectHome=yes
-NoNewPrivileges=yes
+DynamicUser=true
+WorkingDirectory=/opt/subhunt/app
+Environment=NODE_ENV=production HOST=127.0.0.1 PORT=3020 BASE_PATH=/subhunt
+ExecStart=/usr/bin/node server/index.js
 Restart=always
 RestartSec=2
+# The other games share this 1 GB machine: SubHunt may never starve them
+MemoryMax=200M
+CPUWeight=50
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
 
 [Install]
 WantedBy=multi-user.target

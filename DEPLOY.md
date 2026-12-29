@@ -1,46 +1,25 @@
 # Putting SubHunt on buracao.com/subhunt
 
-SubHunt is one small Node program. It listens on a local port, and Caddy, which already
-serves buracao.com, passes `/subhunt/` to it. Matches live in memory; there is no database.
+SubHunt shares the Lightsail server with Buracão and Battleship. Its setup follows theirs; the server itself
+is described in `docs/AWS_SETUP.md` in the Buracao repository.
 
-**Needs:** Node 18 or newer, and port 8090 free (or choose another in both files below).
+**You need** the `buracao` SSH entry and its key on the computer you run this from. On Windows, run these in Git Bash.
 
-1. **Copy the project** to the server as `/opt/subhunt`, without `node_modules`. For example, from this folder:
+| Command | What it does |
+| --- | --- |
+| `bash scripts/setup-server.sh` | Prepares the server. Needed once, and safe to run again. |
+| `bash scripts/deploy.sh` | Tests, copies and starts the committed code. A restart ends any match in progress. |
 
-   ```
-   tar --exclude=node_modules --exclude=.git -czf subhunt.tgz .
-   scp subhunt.tgz USER@SERVER:/tmp/
-   ```
+**On the server**
 
-   Then on the server:
+| Item | Value |
+| --- | --- |
+| Service | systemd `subhunt`, limited to 200 MB of memory (it uses about 90) |
+| Code | `/opt/subhunt/app` |
+| Address | `127.0.0.1:3020`; Buracão uses 3002 and Battleship 3010 |
+| Web route | `/etc/caddy/buracao.com.d/subhunt.caddy` |
+| Health check | `https://buracao.com/subhunt/healthz` |
 
-   ```
-   sudo mkdir -p /opt/subhunt && sudo tar -xzf /tmp/subhunt.tgz -C /opt/subhunt
-   cd /opt/subhunt && sudo npm ci --omit=dev
-   ```
+Games live in memory. There is no database.
 
-2. **Run it as a service:**
-
-   ```
-   sudo cp deploy/subhunt.service /etc/systemd/system/
-   sudo systemctl daemon-reload && sudo systemctl enable --now subhunt
-   curl http://127.0.0.1:8090/healthz
-   ```
-
-   The last line should answer `ok 0 rooms`.
-
-3. **Add the route to Caddy.** Put the lines from `deploy/Caddyfile.snippet` inside the existing
-   `buracao.com { ... }` block. If that block uses `handle` for the other games, keep this one beside them,
-   above any catch-all `handle { ... }`. Then:
-
-   ```
-   sudo caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload caddy
-   ```
-
-4. Open <https://buracao.com/subhunt/>.
-
-**Updating:** copy the new files over, run `npm ci --omit=dev` if `package.json` changed, then
-`sudo systemctl restart subhunt`. A restart ends any match in progress.
-
-If the other games run in Docker instead, the same program works in a container: `node:22-alpine`, `npm ci --omit=dev`,
-`CMD ["node", "server/index.js"]`, and point Caddy at that container's name and port 8090.
+**To take it off:** `sudo systemctl disable --now subhunt`, remove the Caddy file above, then `sudo systemctl reload caddy`.

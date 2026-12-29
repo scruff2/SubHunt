@@ -72,7 +72,7 @@ export class Game {
     this.torpedoes = [];
     for (const q of B.tp) {
       const p = A.tp.find((o) => o[0] === q[0]) ?? q, x = lerp(p[1], q[1], u), y = lerp(p[2], q[2], u), z = lerp(p[3], q[3], u), yaw = spin(p[4], q[4], u), pitch = lerp(p[5], q[5], u);
-      const mesh = O.prop('t' + q[0], 'torpedo', x, y, z); mesh.rotation.set(-pitch, yaw, O.time * 9); const d = forward(yaw, pitch); this.torpedoes.push({ x, y, z, d, mine: q[6] === 1, hot: q[7] === 1 });
+      const mesh = O.prop('t' + q[0], 'torpedo', x, y, z); mesh.rotation.set(-pitch, yaw, O.time * 9); const d = forward(yaw, pitch); this.torpedoes.push({ id: q[0], x, y, z, d, mine: q[6] === 1, hot: q[7] === 1 });
       const c = this.torpedoTrail.get(q[0]) ?? 0, n = Math.floor(c + dt * 75); this.torpedoTrail.set(q[0], c + dt * 75 - n);
       if (n) O.effects.bubbles(x - d[0] * 2.3, y - d[1] * 2.3, z - d[2] * 2.3, n, 0.7, 1.6, 0.26, -d[0] * 4, 0, -d[2] * 4);
     }
@@ -94,8 +94,25 @@ export class Game {
     for (let n = dt * (5 + 55 * rush); n > 0; n--) if (Math.random() < n) { const [x, y, z] = along((Math.random() - 0.5) * 24); fx.bubbles(x, y + 1, z, 10, 3, 4, 0.9); if (Math.random() < 0.35 * rush) fx.bubbles(x, y + 2, z, 2, 2, 3, 3.4); }
     if (!w.sinking) return;
     const first = !w.touched, hit = sinkWreck(w, this.world, dt); w.yr += (w.list * 1.1 - w.yr) * dt * 0.3;   // the model leans with its turn rate, so this rolls her over
+    if (first && w.touched) this.onSettle?.(w);
     if (first && w.touched || hit > 2.5) for (const o of [-10, 0, 10]) { const [x, y, z] = along(o); if (this.world.sample(x, y, z) < 6) fx.silt(x, y - 2, z, 14, 8, 11); }
     if (w.rest > 1.5) w.sinking = false;
+  }
+
+  /** How far left (-1) or right (1) of the camera's view something is, for the speakers. */
+  side(x, z) { return this.sideOf(Math.atan2(x - this.shown.x, z - this.shown.z)); }
+  sideOf(yaw) { return -0.85 * Math.sin(yaw - (this.view.yaw ?? 0) - this.view.dragYaw); }
+
+  /** What there is to hear right now, for Sound.frame. */
+  heard() {
+    const m = this.latest, s = this.shown, w = this.world, c = m?.c.reduce((a, b) => (a && a.q >= b.q ? a : b), null);
+    if (!m || m.hull <= 0 || this.wrecks[this.slot]) return { speed: 0, valve: 0, contact: null, torpedoes: [], reef: 0 };
+    const torpedoes = (this.torpedoes ?? []).map((t) => {
+      const dx = t.x - s.x, dy = t.y - s.y, dz = t.z - s.z, d = Math.hypot(dx, dy, dz) || 1, away = (t.d[0] * dx + t.d[1] * dy + t.d[2] * dz) / d;
+      return { d, mine: t.mine, pan: this.side(t.x, t.z), pitch: 1 - 0.09 * away };      // pitch drops as it passes, more than in life so you can hear it
+    }).sort((a, b) => a.d - b.d).slice(0, 3);
+    let near = 400; for (const h of w.coralHeads) near = Math.min(near, Math.hypot(h.x - s.x, h.y - s.y, h.z - s.z));
+    return { speed: this.live ? s.speed : 0, valve: this.live ? this.input().v : 0, contact: c && { q: c.q, pan: this.sideOf(c.b) }, torpedoes, reef: Math.max(0, 1 - near / 130) };
   }
 
   /** The latest radio report while it is still worth showing: { x, z, fade }. */

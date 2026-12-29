@@ -3,16 +3,40 @@
 An online submarine battle in 3D for two to four players, played in the browser. Reefs, sandbars, trenches, caves and seamounts
 to hide in; sonar, a radio mast, torpedoes, mines and decoys to hunt with.
 
-## Play on this computer or your home network
+**Play it at [buracao.com/subhunt](https://buracao.com/subhunt/).** Nothing to install.
+
+## How to play
+
+One player creates a game for 2, 3 or 4, with a password if they like. The others pick it from the list of games, or open the invite link.
+To learn the controls first, pick **Practice alone** and hunt a stationary target.
+
+Two players fight a duel. With 3 or 4 it is everyone for themselves: the last submarine afloat wins the round, and anyone sunk
+watches the rest. The first to win two rounds takes the match.
+
+| Key | Action |
+| --- | --- |
+| `W` `S` | Speed up, slow down |
+| `A` `D` or `←` `→` | Turn; once sunk, switch which player you watch |
+| `↓` `↑` or `R` `F` | Rise, dive |
+| `Space` | Fire a homing torpedo |
+| `Q` | Sonar ping: finds enemies, and tells them where you are |
+| `E` | Lay a mine behind you |
+| `X` | Drop a decoy |
+| `C` | Raise or lower the radio mast |
+| `L` `M` | Lamp, chart |
+| Mouse, `V` | Drag to look around, wheel to zoom; `V` resets the view |
+| `H` `Esc` | Help, menu |
+
+## Run it on this computer or your home network
+
+You need [Node.js](https://nodejs.org) 18 or later.
 
 ```
 npm install
 npm start
 ```
 
-Open the address it prints. To learn the controls, pick **Practice alone** and hunt a stationary target.
- One player creates a game for 2, 3 or 4, with a password if they like. The others pick it from the list of games, or open the invite link.
-With 3 or 4 it is everyone for themselves, and the last submarine afloat wins the round.
+Open the address it prints. Others on your network can join at the network address shown.
 
 ## How it fits together
 
@@ -24,8 +48,8 @@ With 3 or 4 it is everyone for themselves, and the last submarine afloat wins th
 | `public/js/` | Controls and prediction (`game.js`), instruments (`hud.js`), sound (`audio.js`), menus (`main.js`). |
 | `tests/` | `npm test` |
 
-The server decides everything and only sends a player what their sonar or eyes could detect, so a modified
-browser can't reveal a hidden enemy.
+The server decides everything. While you are still fighting, it only sends you what your sonar or eyes could detect, so a modified
+browser can't reveal a hidden enemy. Someone already sunk in a match of 3 or 4 is sent everything, so they can watch.
 
 **Tuning:** how the submarine handles is in `HANDLING` (`shared/sim.js`); weapon and round settings are in `RULES` (`shared/sim.js`) and at the top of `server/room.js`.
 Battlegrounds are lists of shelves, trenches, mountains, caves and sandbars in `shared/maps.js`.

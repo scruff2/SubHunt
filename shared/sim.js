@@ -41,6 +41,7 @@ export const HANDLING = {
   slip: 0.95,                            // seconds of turn by which the track lags the bow
   pitch: 0.33, trim: 0.85,               // steepest climb or dive, and how briskly she takes it up
   ballast: 1.3, flood: 2.6,              // m/s from the tanks alone, and seconds for them to act
+  shoal: 60, shore: 0.28, fend: 0.21,    // edge of the field: metres it is felt from, outward m/s allowed per metre left, rad/s the bow swings back
 };
 /** Everything that changes as a sub moves; `rd` and `pl` are where the rudder and planes are now. */
 export const MOTION = ['x', 'y', 'z', 'yaw', 'pitch', 'speed', 'yr', 'pr', 'vy', 'rd', 'pl'];
@@ -83,6 +84,16 @@ export function stepSub(s, input, world, dt = DT) {
   s.pr += (H.trim * H.trim * (angle - s.pitch) - 2 * H.trim * s.pr) * dt;
   s.pitch += s.pr * dt;
   s.vy += (s.pl * H.ballast - s.vy) * dt / H.flood;
+
+  // The shallows at the edge of the field slow her and turn her back. Without this the edge would stop only her outward
+  // movement, and she would slide along it sideways.
+  const going = Math.sign(s.speed), hx = Math.sin(s.yaw - s.yr * H.slip) * going, hz = Math.cos(s.yaw - s.yr * H.slip) * going;
+  const corner = Math.min(Math.abs(s.x), Math.abs(s.z)) > LIMIT - H.shoal && hx * s.x > 0 && hz * s.z > 0;      // two edges must not turn her against each other
+  for (const [at, out, across] of [[s.x, hx, hz], [s.z, hz, -hx]]) {
+    const o = out * Math.sign(at), left = LIMIT - Math.abs(at); if (o <= 0 || left > H.shoal) continue;
+    s.speed = going * Math.min(Math.abs(s.speed), (left * H.shore + 0.15) / o);
+    s.yaw -= (corner ? 1 : Math.sign(across * at || 1)) * Math.sqrt(o) * (1 - left / H.shoal) * H.fend * dt;
+  }
 
   // In a turn the hull skids: she travels a little outside the way the bow points.
   const f = forward(s.yaw, s.pitch), go = forward(s.yaw - s.yr * H.slip, s.pitch);

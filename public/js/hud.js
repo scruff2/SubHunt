@@ -1,6 +1,6 @@
 // Instruments: compass, sonar scope, gauges, alerts and the chart.
 import { ORDERS, RULES, settledYaw, stoppingDistance, forward, mastBlock } from '../shared/sim.js';
-import { HALF, CRUSH } from '../shared/world.js';
+import { HALF, LIMIT, CRUSH } from '../shared/world.js';
 import { SHIPS } from '../shared/ships.js';
 
 const $ = (s) => document.querySelector(s);
@@ -29,7 +29,7 @@ export class Hud {
   update(game, camera) {
     const m = game.latest; if (!m) return; const s = game.shown, w = game.world;
     document.body.classList.toggle('ghost', game.ghost); this.placeMarks(game, m, camera);
-    if (game.ghost) { for (const k of ['aground', 'shoal', 'rock', 'crush', 'torpedo']) this.hold(k, null); this.danger = null; this.alerts(); this.clock(m); $('#watching b').textContent = this.players?.[game.watch]?.name ?? ''; return; }
+    if (game.ghost) { for (const k of ['aground', 'shoal', 'edge', 'rock', 'crush', 'torpedo']) this.hold(k, null); this.danger = null; this.alerts(); this.clock(m); $('#watching b').textContent = this.players?.[game.watch]?.name ?? ''; return; }
     this.drawCompass(game, m, s); this.alerts();
     const now = performance.now(); if (now < this.next) return; this.next = now + 66;
     this.drawScope(game, m, s);
@@ -38,7 +38,9 @@ export class Hud {
     $('#keel').textContent = under < 60 ? `${Math.max(0, under).toFixed(0)} m under the keel` : 'Deep water below'; $('#keel').className = under < 8 ? 'bad' : '';
     const stop = stoppingDistance(s), ahead = 26 + stop, ax = s.x + Math.sin(s.yaw) * ahead, az = s.z + Math.cos(s.yaw) * ahead, bar = Math.abs(s.speed) > 1.4 && w.sandAt(ax, az) > 0.4 && w.topAt(ax, az) > s.y - 5;
     this.hold('aground', s.stuck > 0 ? 'Aground! Full astern (S) and rise (↓)' : null); this.hold('shoal', !(s.stuck > 0) && (shoal || bar) ? 'Sandbar: slow down or rise' : null, 'warn');
-    const go = forward(s.yaw - s.yr, s.pitch), reach = 20 + stop * 1.15, rock = !shoal && !bar && s.speed > 4 && w.raycast(s.x, s.y, s.z, s.x + go[0] * reach, s.y + go[1] * reach, s.z + go[2] * reach, 3) < reach;
+    const edge = Math.max(Math.abs(s.x) > LIMIT - 70 ? Math.sin(s.yaw) * Math.sign(s.x * s.speed) : 0, Math.abs(s.z) > LIMIT - 70 ? Math.cos(s.yaw) * Math.sign(s.z * s.speed) : 0) > 0.05;
+    this.hold('edge', edge && !(s.stuck > 0) ? 'Edge of the battleground: turn back' : null, 'warn');
+    const go = forward(s.yaw - s.yr, s.pitch), reach = 20 + stop * 1.15, rock = !edge && !shoal && !bar && s.speed > 4 && w.raycast(s.x, s.y, s.z, s.x + go[0] * reach, s.y + go[1] * reach, s.z + go[2] * reach, 3) < reach;
     this.hold('rock', rock ? 'Rock ahead: slow down' : null, 'warn');
     for (const [id, v, a, b] of [['rudder', s.rd, 'left', 'right'], ['planes', s.pl, 'dive', 'rise']]) {
       const n = Math.abs(v) < 0.03 ? 0 : v, bar = $('#' + id); bar.style.left = 50 + Math.min(0, n) * 50 + '%'; bar.style.width = Math.abs(n) * 50 + '%'; $(`#${id}Word`).textContent = n === 0 ? 'centred' : n < 0 ? a : b;

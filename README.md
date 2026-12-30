@@ -22,8 +22,8 @@ To learn the controls first, pick **Practice alone** and hunt a stationary targe
 Two players fight a duel. With 3 or 4 it is everyone for themselves: the last submarine afloat wins the round, and anyone sunk
 watches the rest. The first to win two rounds takes the match.
 
-There are four battlegrounds, each 2.4 km across, and each with two old shipwrecks: a freighter broken in half, with room to
-sail between the halves, and a wooden sailing ship.
+There are four battlegrounds, each 2.4 km across, and each with ten old shipwrecks: freighters broken in half, some with room
+to sail between the halves, wooden sailing ships and small trawlers.
 
 | Battleground | What to expect |
 | --- | --- |
@@ -34,7 +34,9 @@ sail between the halves, and a wooden sailing ship.
 
 Rock, ruins and wrecks are solid: they stop submarines and torpedoes, and hide you from sonar. The chart (`M`) shows them all.
 
-<img src="docs/images/chart.jpg" width="440" alt="The chart of Atlantis: ring canals round the temple, sandbars in gold, caves as dashed lines, supplies in green and the two shipwrecks in brown">
+<img src="docs/images/chart.jpg" width="440" alt="The chart of Atlantis: ring canals round the temple, sandbars in gold, caves as dashed lines, supplies in green and the ten shipwrecks in brown">
+
+![A submarine passing a sunken trawler overgrown with coral](docs/images/trawler.jpg)
 
 | Key | Action |
 | --- | --- |

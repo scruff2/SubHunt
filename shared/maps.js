@@ -5,6 +5,7 @@
 //   sandbars: soft banks just under the surface that ground a careless sub, as [x, z] points
 //   tunnels:  extra passages through solid rock, as points [x, y, z]
 //   ships:    old wrecks (see ships.js); `turn` is the bow's direction in half circles from +z
+//             `only` lays just one piece of a broken ship there, `flip` heels her over to the other side
 //   city:     ruins (see ruins.js) on level ground within this distance of the middle; `bare` shelves get no supplies
 const ring = (r) => Array.from({ length: 49 }, (_, i) => [Math.sin((i / 24) * Math.PI) * r, Math.cos((i / 24) * Math.PI) * r]);
 
@@ -46,7 +47,18 @@ export const MAPS = [
       { x: -980, z: 230, r: 140, top: -58 },
       { x: 980, z: 110, r: 150, top: -48 },
     ],
-    ships: [{ kind: 'freighter', x: 510, z: -130, turn: 0 }, { kind: 'sailer', x: -370, z: 270, turn: 0.5 }],
+    ships: [
+      { kind: 'freighter', x: 510, z: -130, turn: 0 },
+      { kind: 'sailer', x: -370, z: 270, turn: 0.5 },
+      { kind: 'freighter', x: -225, z: 950, turn: 0 },
+      { kind: 'freighter', only: 0, x: -100, z: -875, turn: 0.25, flip: true },
+      { kind: 'freighter', only: 1, x: 625, z: 975, turn: 0.25 },
+      { kind: 'sailer', x: -975, z: 600, turn: 0.5, flip: true },
+      { kind: 'sailer', x: -850, z: -225, turn: 0.5 },
+      { kind: 'trawler', x: 950, z: -825, turn: 0.5, flip: true },
+      { kind: 'trawler', x: -850, z: -925, turn: 0.625 },
+      { kind: 'trawler', x: 1000, z: 350, turn: 0, flip: true },
+    ],
     tunnels: [{ r: 14, pts: [[-60, -92, 110], [10, -130, 45], [75, -178, -10], [95, -190, 12]] }],
   },
   {
@@ -90,7 +102,18 @@ export const MAPS = [
       { x: -1000, z: 430, r: 130, top: -70 },
       { x: 1000, z: -430, r: 130, top: -70 },
     ],
-    ships: [{ kind: 'freighter', x: 610, z: -350, turn: 0.25 }, { kind: 'sailer', x: -90, z: 470, turn: 0.375 }],
+    ships: [
+      { kind: 'freighter', x: 610, z: -350, turn: 0.25 },
+      { kind: 'sailer', x: -90, z: 470, turn: 0.375 },
+      { kind: 'freighter', x: -25, z: -850, turn: 0.25 },
+      { kind: 'freighter', only: 0, x: 275, z: 1000, turn: 0.75, flip: true },
+      { kind: 'freighter', only: 1, x: -525, z: -200, turn: 0.875 },
+      { kind: 'sailer', x: -950, z: -700, turn: 1, flip: true },
+      { kind: 'sailer', x: 850, z: 600, turn: 0.75 },
+      { kind: 'trawler', x: -675, z: 875, turn: 1.375, flip: true },
+      { kind: 'trawler', x: 975, z: -900, turn: 0.875 },
+      { kind: 'trawler', x: -1000, z: 275, turn: 0.125, flip: true },
+    ],
     tunnels: [
       { r: 14, pts: [[-290, -104, 250], [-270, -140, 160], [-250, -190, 60], [-245, -205, 0]] },
       { r: 14, pts: [[290, -104, -250], [270, -140, -160], [250, -190, -70], [245, -205, -20]] },
@@ -136,7 +159,18 @@ export const MAPS = [
       { x: 50, z: 860, r: 175, top: -30, cave: { y: -122, r: 16, chamber: 30, angles: [90, 330] } },
       { x: -50, z: -860, r: 175, top: -30, cave: { y: -122, r: 16, chamber: 30, angles: [270, 150] } },
     ],
-    ships: [{ kind: 'freighter', x: 930, z: 450, turn: 0.375 }, { kind: 'sailer', x: 410, z: -950, turn: 0.625 }],
+    ships: [
+      { kind: 'freighter', x: 930, z: 450, turn: 0.375 },
+      { kind: 'sailer', x: 410, z: -950, turn: 0.625 },
+      { kind: 'freighter', x: 275, z: 475, turn: 1.75 },
+      { kind: 'freighter', only: 0, x: -275, z: 950, turn: 0.25, flip: true },
+      { kind: 'freighter', only: 1, x: -675, z: 425, turn: 0.5 },
+      { kind: 'sailer', x: -475, z: -275, turn: 0.75, flip: true },
+      { kind: 'sailer', x: -950, z: -725, turn: 0.875 },
+      { kind: 'trawler', x: 500, z: -175, turn: 0.75, flip: true },
+      { kind: 'trawler', x: -300, z: -950, turn: 0.125 },
+      { kind: 'trawler', x: 1000, z: -625, turn: 0.625, flip: true },
+    ],
     tunnels: [],
   },
   {
@@ -166,7 +200,18 @@ export const MAPS = [
       { x: 730, z: 790, r: 180, top: -36, cave: { y: -100, r: 15, chamber: 28, angles: [30, 220] } },
       { x: -960, z: 520, r: 150, top: -60 },
     ],
-    ships: [{ kind: 'freighter', x: 630, z: -730, turn: 0.625 }, { kind: 'sailer', x: 70, z: 470, turn: 0.5 }],
+    ships: [
+      { kind: 'freighter', x: 630, z: -730, turn: 0.625 },
+      { kind: 'sailer', x: 70, z: 470, turn: 0.5 },
+      { kind: 'freighter', x: -100, z: -825, turn: 0.375 },
+      { kind: 'freighter', only: 0, x: -575, z: 450, turn: 0.875, flip: true },
+      { kind: 'freighter', only: 1, x: 850, z: 125, turn: 0.125 },
+      { kind: 'sailer', x: -775, z: -250, turn: 0.375, flip: true },
+      { kind: 'sailer', x: -875, z: -875, turn: 0.5 },
+      { kind: 'trawler', x: 550, z: 900, turn: 0.875, flip: true },
+      { kind: 'trawler', x: 125, z: -225, turn: 0.375 },
+      { kind: 'trawler', x: -275, z: 1000, turn: 0.625, flip: true },
+    ],
     tunnels: [],
     showcase: { x: 0, y: -37, z: 80 },
   },

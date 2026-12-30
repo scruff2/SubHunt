@@ -1,4 +1,4 @@
-// Draws the old shipwrecks of shared/ships.js: a rusted freighter and a wooden sailing ship.
+// Draws the old shipwrecks of shared/ships.js: rusted freighters, wooden sailing ships and small trawlers.
 // Each piece is one mesh in the ship's own frame. `paint` holds a colour and, in w, how eaten away the skin is there.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -43,7 +43,7 @@ class Pile {
 
 /** The skin of a hull between two stations, with frames inside it, decks and a rail. */
 function hull(pile, kind, part, colour) {
-  const ship = SHIPS[kind], wood = kind === 'sailer', torn = (u, y, side) => { let v = u; if (part.to < 1) v -= Math.max(0, u - part.to + 0.03) * (0.5 + 0.9 * noise3(side * 3, y / 2.2, 4, 9)); if (part.from > 0) v += Math.max(0, part.from + 0.03 - u) * (0.5 + 0.9 * noise3(side * 3, y / 2.2, 8, 9)); return v; };
+  const ship = SHIPS[kind], wood = kind === 'sailer', small = kind === 'trawler', torn = (u, y, side) => { let v = u; if (part.to < 1) v -= Math.max(0, u - part.to + 0.03) * (0.5 + 0.9 * noise3(side * 3, y / 2.2, 4, 9)); if (part.from > 0) v += Math.max(0, part.from + 0.03 - u) * (0.5 + 0.9 * noise3(side * 3, y / 2.2, 8, 9)); return v; };
   const rows = Math.round((part.to - part.from) * 110), U = (t) => part.from + (part.to - part.from) * t;
   for (const side of [1, -1]) pile.net(rows, 34, (t, s) => {
     if (side > 0) s = 1 - s;      // both sides are wound the same way round, outside out
@@ -54,8 +54,8 @@ function hull(pile, kind, part, colour) {
   const slope = (u) => 0.22 * Math.max(0, 1 - Math.abs(u - 0.5) * 1.8);      // decks are a little higher in the middle
   pile.net(rows, 14, (t, s) => { const y = deckAt(ship, U(t)), u = torn(U(t), y, 0), w = ship.wide(u, y) * 0.99, x = (s * 2 - 1) * w, [a, b] = ship.ends(y), z = a + (b - a) * u; return [x, y + slope(u) * (1 - (2 * s - 1) ** 2), z, decay(kind, x, y, z) * (wood ? 1 : 0.8), wood ? OAK : RUST]; });
   // Frames show through every hole.
-  const gap = wood ? 1.25 : 2.1, [z0, z1] = [skinAt(ship, part.from, 0.6)[2], skinAt(ship, part.to, 0.6)[2]], stretch = z1 - z0;
-  for (let z = z0 + 0.6; z < z1 - 0.8; z += gap) { const u = part.from + ((z - z0) / stretch) * (part.to - part.from), line = [1, -1].map((side) => Array.from({ length: 9 }, (_, i) => { const [x, y, q] = skinAt(ship, u, 0.05 + 0.92 * (i / 8)); return [side * Math.max(0, x - 0.24), y, q]; })); for (const l of line) pile.tube(l, wood ? 0.15 : 0.1, wood ? TAR : IRON, 4, 12); }
+  const gap = wood ? 1.25 : small ? 1.1 : 2.1, [z0, z1] = [skinAt(ship, part.from, 0.6)[2], skinAt(ship, part.to, 0.6)[2]], stretch = z1 - z0;
+  for (let z = z0 + 0.6; z < z1 - 0.8; z += gap) { const u = part.from + ((z - z0) / stretch) * (part.to - part.from), line = [1, -1].map((side) => Array.from({ length: 9 }, (_, i) => { const [x, y, q] = skinAt(ship, u, 0.05 + 0.92 * (i / 8)); return [side * Math.max(0, x - (small ? 0.12 : 0.24)), y, q]; })); for (const l of line) pile.tube(l, wood ? 0.15 : small ? 0.06 : 0.1, wood ? TAR : IRON, 4, 12); }
   for (const side of [1, -1]) pile.tube(Array.from({ length: 40 }, (_, i) => { const u = U(0.004 + 0.992 * (i / 39)), [x, y, z] = skinAt(ship, u, 1); return [side * x, y, z]; }), wood ? 0.17 : 0.11, wood ? TAR : IRON, 6, 120);
 }
 /** Closes a hull across its width at one station. */
@@ -131,6 +131,27 @@ function sailer() {
   pile.tube([[0, 7.2, 22.6], [0, 8.6, 25.4], [0, 10.6, 27.6], [0, 12, 28.6]], 0.32, TAR, 8); for (const s of [1, -1]) { pile.tube([[s * 2.3, 9.4, 20.6], [s * 1.2, 9.8, 24.4], [0, 11.2, 27.8]], 0.12, TAR, 6); pile.add(anchor(s * 4.1, 9.2, 18.2, s)); }
   return pile.done();
 }
+/** A small steel fishing boat: wheelhouse and funnel aft, a net gallows on each side, the winch before the mast. */
+function trawler() {
+  const S = SHIPS.trawler, part = S.parts[0], pile = new Pile(), rand = rng(53), [funnel, mast, boom] = part.spars;
+  hull(pile, 'trawler', part, (y) => (y < 1.9 ? KEEL : HULL));
+  for (const [hx, y0, y1, a, b] of part.houses) {
+    const cz = (a + b) / 2, l = b - a, bridge = y0 > 5, y = y1 - (bridge ? 0.85 : 1); pile.box(0, (y0 + y1) / 2, cz, hx * 2, y1 - y0, l, HOUSE); pile.box(0, y1 + 0.02, cz, hx * 2 + 0.4, 0.1, l + 0.5, RUST);
+    for (const side of [1, -1]) for (let z = a + 0.75; z < b - 0.4; z += bridge ? 0.9 : 1.7) { pile.box(side * hx, y, z, 0.07, 0.74, 0.72, IRON); pile.box(side * (hx + 0.012), y, z, 0.08, 0.6, 0.58, DARK); }
+    if (bridge) for (let x = -hx + 0.55; x < hx; x += 0.77) { pile.box(x, y, b, 0.66, 0.78, 0.07, IRON); pile.box(x, y, b + 0.012, 0.54, 0.64, 0.08, DARK); }
+    pile.box(hx * 0.45, y0 + 0.95, a, 0.7, 1.6, 0.1, DARK);
+    for (const side of [1, -1]) railing(pile, Array.from({ length: Math.round(l / 1.2) + 1 }, (_, i) => [side * (hx + 0.1), y1 + 0.06, a + (l * i) / Math.round(l / 1.2)]), rand);
+  }
+  pile.spar(funnel[0], funnel[1], 0.62, 0.55, HULL, 22, true); const [fx, fy, fz] = funnel[1], lip = new THREE.TorusGeometry(0.57, 0.06, 6, 22); lip.rotateX(Math.PI / 2 - 0.1); lip.translate(fx, fy, fz); pile.add(lip, IRON); const shade = new THREE.CircleGeometry(0.54, 18); shade.rotateX(-Math.PI / 2 - 0.1); shade.translate(fx, fy - 0.25, fz); pile.add(shade, DARK);
+  pile.spar(mast[0], mast[1], 0.2, 0.1, RUST, 12).spar([-1, 11, 2.7], [1.2, 11.1, 2.7], 0.06, 0.06, RUST, 6).spar(boom[0], boom[1], 0.13, 0.08, RUST, 10);
+  for (const q of [[2.9, 4.6, 0.6], [-2.9, 4.6, 0.6], [0.1, 7.2, 13.9], [0, 8.2, -3]]) pile.tube([mast[1], mast[1].map((v, i) => (v + q[i]) / 2 - (i === 1 ? 0.35 : 0)), q], 0.028, IRON, 4, 10);
+  for (const side of [1, -1]) for (const z of [6.4, -1.2]) { const x = side * 2.95; pile.tube([[x, 3.7, z - 0.85], [x + side * 0.12, 5.9, z - 0.45], [x + side * 0.2, 6.3, z], [x + side * 0.12, 5.9, z + 0.45], [x, 3.7, z + 0.85]], 0.11, IRON, 7); pile.spar([x, 5.9, z], [x + side * 0.6, 5.7, z], 0.16, 0.16, IRON, 10); }
+  pile.spar([-1.2, 4.35, 1.3], [1.2, 4.35, 1.3], 0.42, 0.42, IRON, 16); for (const x of [-1.25, 0, 1.25]) pile.spar([x - 0.05, 4.35, 1.3], [x + 0.05, 4.35, 1.3], 0.62, 0.62, RUST, 18);
+  pile.box(0, 3.95, 5.4, 1.9, 0.6, 2, RUST); pile.box(0, 4.27, 5.4, 1.65, 0.05, 1.75, DARK);
+  pile.spar([0, 1.5, -12.2], [0, 1.5, -13.3], 0.12, 0.14, BRASS); for (let i = 0; i < 3; i++) { const g = new THREE.SphereGeometry(1, 12, 8); g.scale(0.3, 0.5, 0.05); g.rotateY(0.6); g.translate(0, 0.55, 0); g.rotateZ((i * Math.PI * 2) / 3 + 0.3); g.translate(0, 1.5, -13.2); pile.add(g, BRASS); } pile.box(0.06, 1.9, -13.95, 0.12, 2.6, 0.9, HULL, [0, 0.3, 0]);
+  { const [x, , z] = skinAt(S, 0.93, 0.7), a = anchor(0, 0, 0, 1); a.scale(0.5, 0.5, 0.5); a.translate(x + 0.2, 5.4, z); pile.add(a, IRON); }
+  return pile.done();
+}
 const cannon = () => { const g = new THREE.LatheGeometry([[0, -1.25], [0.12, -1.2], [0.1, -1.1], [0.25, -1.02], [0.25, -0.6], [0.22, -0.55], [0.21, 0], [0.18, 0.05], [0.15, 0.98], [0.2, 1.06], [0.18, 1.2], [0.09, 1.2], [0.08, 0.9], [0, 0.9]].map(([r, y]) => new THREE.Vector2(r, y)), 16); g.rotateX(Math.PI / 2); return new Pile().add(g, IRON).done(); };
 
 /** Loose things on the sea floor, each about a metre or two across. */
@@ -144,22 +165,24 @@ function litter() {
   };
 }
 
-const HEAD = `uniform sampler2D rockA, rockB, crustA, crustB; varying vec4 vPaint; vec3 mW; float mGrow;
+const HEAD = `uniform sampler2D rockA, rockB, crustA, crustB; uniform vec3 uCoat; uniform float uSound; varying vec4 vPaint; vec3 mW; float mGrow;
   float h31(vec3 p) { p = fract(p * .1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
   float vn(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(mix(h31(i), h31(i + vec3(1, 0, 0)), f.x), mix(h31(i + vec3(0, 1, 0)), h31(i + vec3(1, 1, 0)), f.x), f.y), mix(mix(h31(i + vec3(0, 0, 1)), h31(i + vec3(1, 0, 1)), f.x), mix(h31(i + vec3(0, 1, 1)), h31(i + vec3(1)), f.x), f.y), f.z); }
   vec4 tri3(sampler2D t, vec3 p) { return texture2D(t, p.zy) * mW.x + texture2D(t, p.xz) * mW.y + texture2D(t, p.xy) * mW.z; }
   vec3 bump3(sampler2D t, vec3 p) { vec2 a = texture2D(t, p.zy).xy, b = texture2D(t, p.xz).xy, c = texture2D(t, p.xy).xy; return vec3(0., a.y, a.x) * mW.x + vec3(b.x, 0., b.y) * mW.y + vec3(c.x, c.y, 0.) * mW.z; }`;
 // Steel goes in ragged bites with thin bright edges; wood goes plank by plank.
-const STEEL = `float eaten = vPaint.w - .5 - .5 * vn(vOPos * vec3(.9, .8, .9)) - .22 * (vn(vOPos * 4.) - .5); if (eaten > 0.) discard;
+const STEEL = `float eaten = vPaint.w - uSound - .5 - .5 * vn(vOPos * vec3(.9, .8, .9)) - .22 * (vn(vOPos * 4.) - .5); if (eaten > 0.) discard;
   float rust = tri3(rockA, vWPos / 5.).a, big = vn(vOPos * .35), run = texture2D(rockA, vec2((vOPos.x + vOPos.z) / 3.1, vOPos.y / 40.)).a;
-  base = mix(vPaint.rgb, mix(vec3(.1, .045, .025), vec3(.42, .18, .07), rust), smoothstep(.25, .7, big * .6 + run * .6)) * (.95 + 1.3 * rust); base *= 1. - .45 * smoothstep(.45, .8, run);
+  base = mix(vPaint.rgb * uCoat, mix(vec3(.1, .045, .025), vec3(.42, .18, .07), rust), smoothstep(.25, .7, big * .6 + run * .6)) * (.95 + 1.3 * rust); base *= 1. - .45 * smoothstep(.45, .8, run);
   float seam = max(smoothstep(.475, .495, abs(fract(vOPos.z / 5.6) - .5)), smoothstep(.46, .49, abs(fract(vOPos.y / 1.75) - .5))); base *= 1. - .4 * seam * step(.001, vPaint.w + .001) * (1. - abs(wN0.y)); base = mix(base, vec3(.5, .26, .12), smoothstep(-.09, -.01, eaten) * .6);`;
 const WOOD = `float strake = abs(wN0.y) > .75 ? vOPos.x / .46 : vOPos.y / .4, row = floor(strake), butt = vOPos.z / 4.6 + h31(vec3(row, 3., 7.)) * 5.;
-  float eaten = vPaint.w - .42 - .62 * h31(vec3(row, floor(butt), 5.)) - .12 * (vn(vOPos * 5.) - .5); if (eaten > 0.) discard;
-  float grain = texture2D(rockA, vec2(vOPos.z / 14., strake * .19 + row * .37)).a, big = vn(vOPos * .4); base = vPaint.rgb * (.8 + 1.3 * grain) * (.7 + .5 * h31(vec3(row, floor(butt), 9.))) * (.75 + .5 * big);
+  float eaten = vPaint.w - uSound - .42 - .62 * h31(vec3(row, floor(butt), 5.)) - .12 * (vn(vOPos * 5.) - .5); if (eaten > 0.) discard;
+  float grain = texture2D(rockA, vec2(vOPos.z / 14., strake * .19 + row * .37)).a, big = vn(vOPos * .4); base = vPaint.rgb * uCoat * (.8 + 1.3 * grain) * (.7 + .5 * h31(vec3(row, floor(butt), 9.))) * (.75 + .5 * big);
   float seam = max(smoothstep(.4, .48, abs(fract(strake) - .5)), smoothstep(.488, .496, abs(fract(butt) - .5))); base *= 1. - .62 * seam * (vPaint.w > 0. ? 1. : .35);`;
-const material = (tex, skin, growth) => underwater(new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0, side: THREE.DoubleSide }), {
-  uniforms: { rockA: { value: tex.rock.a }, rockB: { value: tex.rock.b }, crustA: { value: tex.crust.a }, crustB: { value: tex.crust.b } }, vHead: 'attribute vec4 paint; varying vec4 vPaint;', vertex: 'vPaint = paint;', head: HEAD,
+// What is left of her paint, and how much sounder her plating is than the worst.
+const STEELS = [[[1, 1, 1], 0], [[0.62, 0.8, 0.95], 0.12], [[1.35, 0.72, 0.55], 0.2], [[0.55, 0.95, 0.72], 0.05]], WOODS = [[[1, 1, 1], 0], [[1.25, 1.12, 0.95], 0.1], [[0.72, 0.74, 0.76], 0.05]];
+const material = (tex, skin, growth, [coat, sound]) => underwater(new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0, side: THREE.DoubleSide }), {
+  uniforms: { uCoat: { value: new THREE.Vector3(...coat) }, uSound: { value: sound }, rockA: { value: tex.rock.a }, rockB: { value: tex.rock.b }, crustA: { value: tex.crust.a }, crustB: { value: tex.crust.b } }, vHead: 'attribute vec4 paint; varying vec4 vPaint;', vertex: 'vPaint = paint;', head: HEAD,
   albedo: `mW = pow(abs(wN0), vec3(4.)); mW /= mW.x + mW.y + mW.z; vec3 base; ${skin}
     float cr = tri3(crustA, vWPos / 4.3).a, blot = vn(vWPos * .23), lit = step(.02, vPaint.r + vPaint.g);
     mGrow = lit * smoothstep(.45, .8, blot * .62 + cr * .4 + ${growth} * max(wN0.y, 0.) - .05) * smoothstep(-.7, 0., wN0.y) * (gl_FrontFacing ? 1. : .3);
@@ -176,10 +199,10 @@ export class Ships {
 
   build(world) {
     this.clear(); if (!world.ships?.length) return null;
-    this.shapes ??= { freighter: [freighter(0), freighter(1)], sailer: [sailer()], litter: litter() }; this.steel ??= material(this.tex, STEEL, '.34'); this.wood ??= material(this.tex, WOOD, '.42');
+    this.shapes ??= { freighter: [freighter(0), freighter(1)], sailer: [sailer()], trawler: [trawler()], litter: litter() }; this.steel ??= STEELS.map((c) => material(this.tex, STEEL, '.34', c)); this.wood ??= WOODS.map((c) => material(this.tex, WOOD, '.42', c));
     this.group = new THREE.Group(); const o = new THREE.Object3D();
-    for (const s of world.ships) {
-      const skin = s.kind === 'sailer' ? this.wood : this.steel, loose = new Map();
+    for (const [i, s] of world.ships.entries()) {
+      const skins = s.kind === 'sailer' ? this.wood : this.steel, skin = skins[(i < 2 ? 0 : i + Math.floor(s.look * 2)) % skins.length], loose = new Map();
       for (const p of s.parts) {
         const mesh = new THREE.Mesh(this.shapes[s.kind][p.part], skin); mesh.matrixAutoUpdate = false; mesh.matrix.makeBasis(...p.axes.map(V3)).setPosition(...p.origin); mesh.updateMatrixWorld(true);
         mesh.geometry.computeBoundingSphere(); this.group.add(mesh); this.sets.push({ mesh, ball: mesh.geometry.boundingSphere.clone().applyMatrix4(mesh.matrix) });

@@ -5,7 +5,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { rng, noise3 } from '../../shared/noise.js';
 import { underwater } from './water.js';
 import { HALF } from '../../shared/world.js';
-import { SHIPS, skinAt, deckAt } from '../../shared/ships.js';
+import { SHIPS, skinAt, deckAt, roomFor } from '../../shared/ships.js';
 import { decay } from './ships.js';
 
 const flat = (g) => { const o = g.index ? g.toNonIndexed() : g; for (const k of Object.keys(o.attributes)) if (!['position', 'normal', 'uv'].includes(k)) o.deleteAttribute(k); return o; };
@@ -189,7 +189,7 @@ export class Life {
         const s = { stag: 1.1 + rand() * 1.7, plate: 0.8 + rand() * 1.3, brain: 0.5 + rand() ** 2 * 2.1, tube: 0.9 + rand() * 1.3, fan: 0.8 + rand() * 1.4, grass: 0.9 + rand() * 0.9 }[k];
         put(k, x, y - 0.35 * (k === 'brain' ? s * 0.5 : 0.4), z, s, n, k === 'fan' || k === 'grass' ? 0.2 : 0.75);
       } else if (sand > 0.5) { if (roll < 0.05 && patch(x, z) > 0.55) put('grass', x, y - 0.2, z, 1 + rand(), n, 0.2); }
-      else if (y > -62 && y < -13 && n[1] > 0.72 && !world.ships?.some((s) => Math.hypot(s.x - x, s.z - z) < SHIPS[s.kind].room + 8) && patch(x + 300, z) > 0.64 && roll < 0.9) {      // too dark for kelp any deeper
+      else if (y > -62 && y < -13 && n[1] > 0.72 && !world.ships?.some((s) => Math.hypot(s.x - x, s.z - z) < roomFor(s) + 8) && patch(x + 300, z) > 0.64 && roll < 0.9) {      // too dark for kelp any deeper
         const s = 0.8 + rand() * 0.35, fits = KELP.filter((h) => h * s * 1.15 < -y - 1.5).length; put('kelp' + Math.max(0, fits - 1 - (rand() < 0.35 ? 1 : 0)), x, y - 0.2, z, s, n, 0.05);
       }
       else if (roll < 0.06) { const s = 0.7 + rand() ** 3 * 4.6; put('rock', x, y - s * 0.25, z, s, n, 0.5); }

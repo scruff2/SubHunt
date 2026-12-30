@@ -146,23 +146,24 @@ test('Atlantis: no wall is ever nearer than the distance given, so nothing slips
   assert.ok(tried > 20000);
 });
 
-test('every map has two old shipwrecks, clear of starts, supplies and caves', () => {
+test('every map has ten old shipwrecks, well apart and clear of starts, supplies and caves', () => {
   for (const w of worlds) {
-    assert.deepEqual(w.ships.map((s) => s.kind).sort(), ['freighter', 'sailer'], w.map.name);
+    assert.equal(w.ships.length, 10, w.map.name); assert.equal(new Set(w.ships.map((s) => s.kind)).size, 3);
+    for (const a of w.ships) for (const b of w.ships) if (a !== b) assert.ok(Math.hypot(a.x - b.x, a.z - b.z) > 400, `${w.map.name}: wrecks too close`);
     const parts = w.solids.filter((s) => s.ship), near = (p) => Math.min(...parts.map((s) => solidDistance(s, p.x, p.y, p.z)));
     for (const c of w.crates) assert.ok(near(c) > 12, `${w.map.name}: supplies ${near(c)} m from a wreck`);
     for (const n of [2, 3, 4]) for (const p of w.places(n)) assert.ok(near(p) > 60, `${w.map.name}: start ${near(p)} m from a wreck`);
     for (const t of w.tunnels) for (const [x, y, z] of t.pts) assert.ok(near({ x, y, z }) > 12, `${w.map.name}: cave mouth blocked`);
     for (const s of w.ships) for (const p of s.parts) {
       const mid = SHIPS[s.kind], u = (mid.parts[p.part].from + mid.parts[p.part].to) / 2, [, , z] = skinAt(mid, u, 0.5), at = (y) => [0, 1, 2].map((d) => p.origin[d] + p.axes[1][d] * y + p.axes[2][d] * z);
-      assert.ok(w.ground(...at(0)) < 0.5, 'she rests on the bottom'); assert.ok(w.ground(...at(mid.top(u))) > 4, 'and is not buried');
+      assert.ok(w.ground(...at(0)) < 0.5, 'she rests on the bottom'); assert.ok(w.ground(...at(mid.top(u))) > mid.top(u) * 0.45, `${w.map.name} ${s.kind}: and is not buried`);
     }
   }
 });
 
 test('the freighter lies in two halves with room to sail between; her hull stops a submarine', () => {
-  for (const w of worlds) {
-    const s = w.ships.find((q) => q.kind === 'freighter'), across = s.yaw + Math.PI / 2, floor = w.topAt(s.x, s.z), F = [Math.sin(across), Math.cos(across)];
+  for (const w of worlds) for (const s of w.ships.filter((q) => q.kind === 'freighter' && q.only === undefined)) {
+    const across = s.yaw + Math.PI / 2, floor = w.topAt(s.x, s.z), F = [Math.sin(across), Math.cos(across)];
     const go = (along, order, back, high) => { const b = newSub({ x: s.x + Math.sin(s.yaw) * along - F[0] * back, y: floor + high, z: s.z + Math.cos(s.yaw) * along - F[1] * back, yaw: across }); let hit = 0; for (let t = 0; t < 30 / DT; t++) { hit = Math.max(hit, stepSub(b, { o: order, r: 0, v: 0 }, w)); assert.ok(w.sample(b.x, b.y, b.z) > 0); if ((b.x - s.x) * F[0] + (b.z - s.z) * F[1] > 30) return [hit, true]; } return [hit, false]; };
     assert.deepEqual(go(0, 4, 45, 11), [0, true], `${w.map.name}: through the gap`);
     const [hit] = go(-38, 4, 28, 7); assert.ok(hit > 1, `${w.map.name}: ran into the hull (${hit})`);

@@ -176,9 +176,11 @@ export class Life {
       const c = this.kinds[kind].colors; col.set(c[Math.floor(rand() * c.length)]).multiplyScalar(0.8 + rand() * 0.45);
       bins.get(key).items.push({ m: new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(scale, scale * sy * (0.85 + rand() * 0.3), scale)), c: col.clone() });
     };
+    // The noted height is blurred at the lip of a cliff, so everything is let down until it meets the ground.
+    const settle = (x, y, z) => { for (let i = 0, d; i < 60 && (d = world.ground(x, y, z)) > 0.1; i++) y -= Math.max(0.1, d * 0.8); return y; };
     const patch = (x, z) => 0.5 + 0.5 * noise3(x / 24, 3, z / 24, world.map.seed + 40);
     for (let i = 0; i < 240000; i++) {
-      const x = (rand() * 2 - 1) * (HALF - 15), z = (rand() * 2 - 1) * (HALF - 15), y = world.topAt(x, z), reef = world.reefAt(x, z), sand = world.sandAt(x, z), roll = rand();
+      const x = (rand() * 2 - 1) * (HALF - 15), z = (rand() * 2 - 1) * (HALF - 15), y = settle(x, world.topAt(x, z), z), reef = world.reefAt(x, z), sand = world.sandAt(x, z), roll = rand();
       if (world.solids && world.sample(x, y + 1.2, z) < 0.8) continue;      // a building stands here
       world.normal(x, y, z, n);
       if (reef > 0.4 && n[1] > 0.25) {
@@ -192,7 +194,7 @@ export class Life {
       else if (y > -62 && y < -13 && n[1] > 0.72 && !world.ships?.some((s) => Math.hypot(s.x - x, s.z - z) < roomFor(s) + 8) && patch(x + 300, z) > 0.64 && roll < 0.9) {      // too dark for kelp any deeper
         const s = 0.8 + rand() * 0.35, fits = KELP.filter((h) => h * s * 1.15 < -y - 1.5).length; put('kelp' + Math.max(0, fits - 1 - (rand() < 0.35 ? 1 : 0)), x, y - 0.2, z, s, n, 0.05);
       }
-      else if (roll < 0.06) { const s = 0.7 + rand() ** 3 * 4.6; put('rock', x, y - s * 0.25, z, s, n, 0.5); }
+      else if (roll < 0.06) { const s = 0.7 + rand() ** 3 * 4.6; if (n[1] > (s > 1.2 ? 0.55 : 0.3)) put('rock', x, y - s * (0.25 + 0.4 * (1 - n[1])), z, s, n, 0.5); }      // none on a cliff face
     }
     // Ruins are gardens too: coral, fans and grass on every ledge and roof, and a glow inside the halls.
     const tops = (world.solids ?? []).filter((s) => s.k === 'box' && Math.min(s.hx, s.hz) > 2.4 && s.look === 'box');

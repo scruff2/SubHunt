@@ -58,6 +58,12 @@ export function buildChunk(world, x0, z0) {
     if (s !== field[at(i, j + 1, k)] < 0) quad(index[at(i - 1, j, k - 1)], index[at(i - 1, j, k)], index[at(i, j, k)], index[at(i, j, k - 1)], !s);
     if (s !== field[at(i, j, k + 1)] < 0) quad(index[at(i - 1, j - 1, k)], index[at(i, j - 1, k)], index[at(i, j, k)], index[at(i - 1, j, k)], !s);
   }
+  // Leaves out specks that the fine detail has cut off from the ground, which would hang in the water.
+  const of = Int32Array.from({ length: pos.length / 3 }, (_, i) => i), root = (a) => { while (of[a] !== a) a = of[a] = of[of[a]]; return a; };
+  for (let q = 0; q < tri.length; q += 3) { of[root(tri[q])] = root(tri[q + 1]); of[root(tri[q + 1])] = root(tri[q + 2]); }
+  const size = new Int32Array(of.length); for (let q = 0; q < tri.length; q += 3) size[root(tri[q])]++;
+  for (let q = 0; q < of.length; q++) { const x = pos[q * 3] - x0, z = pos[q * 3 + 2] - z0; if (x < CELL || z < CELL || x > SPAN - CELL || z > SPAN - CELL) size[root(q)] = 1e6; }      // these may go on next door
+  if (size.some((n) => n > 0 && n < 300)) tri.splice(0, tri.length, ...tri.filter((_, q) => size[root(tri[q - (q % 3)])] >= 300));
   const count = pos.length / 3, normal = new Int16Array(count * 4), mat = new Uint8Array(count * 4), v = [0, 0, 0];
   for (let q = 0; q < count; q++) {
     const x = pos[q * 3], y = pos[q * 3 + 1], z = pos[q * 3 + 2], top = world.topAt(x, z), sand = world.sandAt(x, z);

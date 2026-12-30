@@ -45,7 +45,12 @@ export function buildCity(world) {
       round: (x, y0, y1, z, r, color) => { const [a, b] = at(x, z); return add('cyl', 'round', a, (y0 + y1) / 2, b, { r, hy: (y1 - y0) / 2 }, yaw, color); },
       gable: (x, y0, y1, z, hx, hz, color) => { const [a, b] = at(x, z); return add('gable', 'gable', a, (y0 + y1) / 2, b, { hx, hy: (y1 - y0) / 2, hz }, yaw, color); },
       dome: (x, y, z, r, color) => { const [a, b] = at(x, z); return add('dome', 'dome', a, y, b, { r }, yaw, color); },
-      fallen: (x, z, r, hz, turn, color) => { const [a, b] = at(x, z); return add('log', 'log', a, ground(a, b) + r * 0.6, b, { r, hz }, yaw + turn, color); },
+      // A fallen shaft has rolled until it lies along the slope, both ends on the ground.
+      fallen: (x, z, r, hz, turn, color) => {
+        const [a, b] = at(x, z), mid = ground(a, b), gap = (q) => Math.max(...[-1, -0.6, 0.6, 1].map((t) => Math.abs(ground(a + Math.sin(q) * hz * t, b + Math.cos(q) * hz * t) - mid)));
+        let best = yaw + turn; for (let i = 1; i < 18; i++) { const q = yaw + turn + (i * Math.PI) / 18; if (gap(best) > 1 && gap(q) < gap(best)) best = q; }
+        return add('log', 'log', a, mid + r * 0.6, b, { r, hz }, best, color);
+      },
     };
   };
 
@@ -140,9 +145,9 @@ export function buildCity(world) {
   // --- an arena -----------------------------------------------------------------------------------------------------------------
   {
     const X = 560, Z = 470; for (let i = 0; i < 18; i++) {
-      const a = (i / 18) * Math.PI * 2, f = frame(X + Math.sin(a) * 62, Z + Math.cos(a) * 62, a), g = ground(...f.at(0, 0)), tall = i % 7 !== 2;
+      const a = (i / 18) * Math.PI * 2, f = frame(X + Math.sin(a) * 62, Z + Math.cos(a) * 62, a), g = ground(...f.at(0, 0)), tall = i % 7 !== 2, next = a + Math.PI / 9;
       f.box(0, g - 14, g + (tall ? 26 : 10), 0, 3.4, 4.5, tall ? STONE : DARK);
-      if (tall && (i + 1) % 7 !== 2) { const b = a + Math.PI / 18, m = frame(X + Math.sin(b) * 61, Z + Math.cos(b) * 61, b); m.box(0, g + 22, g + 27, 0, 12, 4.2, MARBLE); }
+      if (tall && (i + 1) % 7 !== 2) { const b = a + Math.PI / 18, m = frame(X + Math.sin(b) * 61, Z + Math.cos(b) * 61, b), low = Math.min(g, ground(X + Math.sin(next) * 62, Z + Math.cos(next) * 62)); m.box(0, low + 22, low + 27, 0, 12, 4.2, MARBLE); }
     }
   }
 
@@ -151,9 +156,9 @@ export function buildCity(world) {
     const a = rand() * 6.283, d = 640 + rand() * 330, x = Math.sin(a) * d, z = Math.cos(a) * d, g = ground(x, z);
     if (g < -145 || g > -60 || world.sandAt(x, z) > 0.1 || out.some((s) => Math.hypot(s.x - x, s.z - z) < 130)) continue;
     if ([[40, 0], [-40, 0], [0, 40], [0, -40]].some(([u, v]) => Math.abs(ground(x + u, z + v) - g) > 16)) continue;
-    const f = frame(x, z, rand() * 3.14); made++;
-    for (let k = 0; k < 6; k++) { const u = (k % 3 - 1) * 20, v = k < 3 ? -13 : 13, p = ground(...f.at(u, v)), roll = rand(); if (roll < 0.3) f.fallen(u, v, 2.2, 7 + rand() * 4, rand() * 3, STONE); else f.column(u, p - 5, p + (roll < 0.65 ? 24 : 6 + rand() * 9), v, 2.3, MARBLE, roll < 0.65); }
-    f.box(-10, ground(...f.at(-10, -13)) + 24, ground(...f.at(-10, -13)) + 27, -13, 12.6, 2.6, STONE);
+    const f = frame(x, z, rand() * 3.14), spots = [0, 1, 2, 3, 4, 5].map((k) => [(k % 3 - 1) * 20, k < 3 ? -13 : 13]), feet = spots.map((q) => ground(...f.at(...q))), top = Math.max(...feet) + 22, stands = []; made++;
+    for (let k = 0; k < 6; k++) { const [u, v] = spots[k], p = feet[k], roll = rand(); stands.push(roll >= 0.3 && roll < 0.65); if (roll < 0.3) f.fallen(u, v, 2.2, 7 + rand() * 4, rand() * 3, STONE); else f.column(u, p - 5, roll < 0.65 ? top : p + 6 + rand() * 9, v, 2.3, MARBLE, roll < 0.65); }
+    for (const k of [0, 1, 3, 4]) if (stands[k] && stands[k + 1]) f.box(spots[k][0] + 10, top, top + 3, spots[k][1], 12.6, 2.6, STONE);      // a beam needs a column under each end
   }
   return out;
 }

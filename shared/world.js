@@ -51,6 +51,7 @@ export class World {
     this.#fillTerrain();
     this.#growCoralHeads();
     this.#carveCaves();
+    this.#dropCrumbs();
     this.#findTops();
     this.roof = this.top;                     // like `top`, with the roofs of buildings and the decks of wrecks
     const built = [...(this.map.city ? buildCity(this) : []), ...(this.map.ships ? layShips(this) : [])]; if (built.length) this.#raise(built);
@@ -188,6 +189,16 @@ export class World {
       });
     });
     for (const t of this.map.tunnels) this.#carve(t.pts, t.r);
+  }
+
+  /** Clears away scraps of rock joined to nothing, which would hang in the water. */
+  #dropCrumbs() {
+    const f = this.field, up = NX * NX, steps = [-up, -1, 1, -NX, NX, up];
+    for (let c = up; c < f.length - up; c++) {
+      if (f[c] > 0 || f[c - up] <= 0) continue;      // a scrap has open water under it
+      const bit = [c]; for (let q = 0; q < bit.length && bit.length < 40; q++) for (const d of steps) { const e = bit[q] + d; if (e < up || e >= f.length) continue; if (f[e] <= 0 && !bit.includes(e)) bit.push(e); }
+      if (bit.length < 40) for (const e of bit) f[e] = pack(3);
+    }
   }
 
   #findTops() {

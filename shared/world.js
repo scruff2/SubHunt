@@ -355,6 +355,29 @@ export class World {
       ...(this.ships ?? []).flatMap((s) => s.parts.flatMap((p) => [0, 1].map((i) => ({ x: p.origin[0] + (i ? 5 : -5), y: Math.min(-9, p.origin[1] + 14 + i * 7), z: p.origin[2] + (i ? -4 : 6) }))))]);
   }
 
+  /** The place behind the menu: a sub circles a coral head at one depth, with open water round its whole length and a clear view of it. */
+  get stage() {
+    if (this.scene) return this.scene;
+    const home = this.map.shelves[0], far = (h) => Math.hypot(h.x - home.x, h.z - home.z), set = this.map.showcase;
+    let best = null;
+    for (const h of set ? [{ ...set, tall: -7 }] : [...this.coralHeads].sort((a, b) => far(a) - far(b))) for (let y = Math.max(-60, h.y + h.tall + 7); y <= -9; y++) {
+      const s = { x: h.x, y, z: h.z }; let room = 99;
+      for (let a = 0; a < 6.28 && room > 6.5; a += 0.08) {
+        const { sub, eye } = this.stageAt(a, s);
+        for (let d = -15; d <= 15; d += 3) room = Math.min(room, this.sample(sub.x - Math.sin(a) * d, y, sub.z + Math.cos(a) * d));
+        if (room > 6.5 && (this.sample(eye.x, eye.y, eye.z) < 3 || !this.clear(eye, sub))) room = 0;
+      }
+      if (room > (best?.room ?? -99)) best = { ...s, room };
+      if (room > 6.5) return (this.scene = best);
+    }
+    return (this.scene = best);
+  }
+  /** The sub and the camera there, so far round the circle. */
+  stageAt(a, s = this.stage) {
+    const q = a + 0.42, x = s.x + Math.cos(q) * 62, z = s.z + Math.sin(q) * 62;
+    return { sub: { x: s.x + Math.cos(a) * 34, y: s.y, z: s.z + Math.sin(a) * 34, yaw: -a, pitch: 0, speed: 2, yr: 0 }, eye: { x, y: Math.min(-3, Math.max(s.y - 2, this.topAt(x, z) + 5)), z } };
+  }
+
   clear(a, b) { return this.raycast(a.x, a.y, a.z, b.x, b.y, b.z) === Infinity; }
 
   /** Rock directly below a point. */

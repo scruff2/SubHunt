@@ -177,3 +177,10 @@ test('the drawn hull of a wreck lies on the solid one', () => {
     if (process.env.SHOW) console.log(w.map.id, s.kind, p.part, (off / n).toFixed(2), worst.toFixed(2)); assert.ok(off / n < 0.6 && worst < 2.2, `${w.map.name} ${s.kind}: ${off / n} on average, ${worst} at worst`);
   }
 });
+
+test('the sub behind the menu never touches the ground, on any map', () => {
+  for (const w of worlds) for (let a = 0; a < 6.3; a += 0.03) {
+    const { sub: s, eye } = w.stageAt(a); let room = 99; for (let d = -13; d <= 13; d += 2) room = Math.min(room, w.sample(s.x + Math.sin(s.yaw) * d, s.y, s.z + Math.cos(s.yaw) * d));
+    assert.ok(room > HULL_RADIUS + 2.5, `${w.map.name}: ${room.toFixed(1)} m at ${a.toFixed(2)}`); assert.ok(s.y <= -9 && w.clear(eye, s), w.map.name);
+  }
+});

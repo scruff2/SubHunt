@@ -11,7 +11,8 @@ export class Game {
   constructor(ocean, net, slot) {
     Object.assign(this, { ocean, net, slot, world: ocean.world, order: 1, seq: 0, owed: 0, history: new Map(), snaps: [], offset: null, lamp: true, wrecks: Array(4).fill(null), keys: new Set(), foes: new Map(), watch: null, target: null });
     this.view = { yaw: null, pitch: 0, dist: 40, dragYaw: 0, dragPitch: 0, homing: false, reach: 35 };
-    this.sub = newSub(this.world.spawns[slot]); this.prev = { ...this.sub }; this.shown = { ...this.sub }; this.phase = 'waiting'; this.torpedoTrail = new Map();
+    this.sub = newSub(this.world.spawns[slot % 2]);      // only until the first snapshot says where we really are
+    this.prev = { ...this.sub }; this.shown = { ...this.sub }; this.phase = 'waiting'; this.torpedoTrail = new Map();
   }
 
   get live() { return ['play', 'waiting', 'practice', 'roundEnd'].includes(this.phase) && !this.paused; }

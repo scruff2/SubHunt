@@ -1,0 +1,45 @@
+// The browser's side of a match, run here against a real room: every seat must be able to get in and play.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { World } from '../shared/world.js';
+import { rng } from '../shared/noise.js';
+import { Room } from '../server/room.js';
+
+// The web server maps /shared/ to the shared folder; do the same for this import.
+const source = fs.readFileSync(new URL('../public/js/game.js', import.meta.url), 'utf8').replaceAll("'../shared/", `'${new URL('../shared/', import.meta.url)}`);
+const { Game } = await import('data:text/javascript,' + encodeURIComponent(source));
+
+test('every seat can enter a match and finds its own sub where the server put it', () => {
+  for (const map of [0, 1, 2]) for (const seats of [2, 3, 4]) {
+    const world = new World(map), room = new Room('SEATS', world, rng(3), false, seats), log = Array.from({ length: seats }, () => []);
+    for (let i = 0; i < seats; i++) room.join('P' + i, (m) => log[i].push(m));
+    room.step(); room.step();
+    for (let i = 0; i < seats; i++) {
+      const { slot } = log[i].find((m) => m.t === 'joined'), game = new Game({ world }, { send() {} }, slot);
+      game.onSnapshot(log[i].findLast((m) => m.t === 's')); const { x, y, z } = room.players[i].sub;
+      assert.ok(Math.hypot(game.sub.x - x, game.sub.y - y, game.sub.z - z) < 0.1, `map ${map}, seat ${i + 1} of ${seats}`);
+    }
+  }
+});
+
+test('every seat can play a round, be sunk, and watch the others', async () => {
+  const world = new World(0), nothing = () => {};
+  for (const seats of [3, 4]) for (let me = 0; me < seats; me++) {
+    const drawn = new Map(), mesh = { rotation: { set: nothing }, position: { set: nothing } };
+    const ocean = { world, time: 0, crates: [], effects: { bubbles: nothing, silt: nothing }, light: nothing, prop: () => mesh, sweepProps: nothing, camera: { position: { set: nothing }, lookAt: nothing }, sub: (slot, at) => drawn.set(slot, at) };
+    const room = new Room('ROUND', world, rng(3), false, seats); let game = null; const early = [];
+    const hear = (m) => { if (!game) return early.push(m); if (m.t === 's') game.onSnapshot(m); if (m.t === 'ev' && m.e === 'sunk') game.onSunk(m); };
+    for (let i = 0; i < seats; i++) room.join('P' + i, i === me ? hear : nothing);
+    game = new Game(ocean, { send: nothing }, early.find((m) => m.t === 'joined').slot);
+    // The page's clock is moved along with the match.
+    const clock = performance.now; let now = 0; performance.now = () => now;
+    const play = async (seconds) => { for (let i = 0; i < seconds * 30; i++) { now += 1000 / 30; room.step(); game.update(1 / 30); await null; } };
+    try {
+      await play(5); assert.equal(game.phase, 'play'); assert.ok(drawn.get(me) && !game.ghost);
+      room.hurt(room.players[me], 999, null, 'rock'); await play(8);
+      assert.equal(room.phase, 'play'); assert.ok(game.ghost, `seat ${me + 1} of ${seats} watches`); assert.equal(game.foes.size, seats - 1);
+      const first = game.watch; assert.notEqual(first, me); game.switchWatch(1); assert.ok(game.watch !== first && game.watch !== me);
+    } finally { performance.now = clock; }
+  }
+});

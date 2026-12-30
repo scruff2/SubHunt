@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { THERMOCLINE, CRUSH } from '../shared/world.js';
+import { THERMOCLINE, CRUSH, LIMIT } from '../shared/world.js';
 import { DT, RULES, MOTION, MAX_SPEED, HALF_LENGTH as L, mastBlock, newSub, stepSub, forward, engineNoise, wrapAngle } from '../shared/sim.js';
 
 const READY = 60;                 // seconds a player's page has to get the sea ready before the seat is given up
@@ -91,10 +91,11 @@ export class Room {
   /** Puts a fresh target in open water within ping range of the player; the first one is ahead of the bow. */
   placeTarget(q, p, ahead = false) {
     this.outfit(q); q.respawn = 0; q.contactId = this.contactName();
-    for (let n = 0; n < 400; n++) {
-      const a = ahead ? p.sub.yaw + (this.random() - 0.5) * 1.1 : this.random() * Math.PI * 2, d = 190 + this.random() * 110;
-      const at = { x: p.sub.x + Math.sin(a) * d, y: clamp(p.sub.y + (this.random() - 0.5) * 50, -200, -14), z: p.sub.z + Math.cos(a) * d, yaw: this.random() * Math.PI * 2 };
-      if (Math.abs(at.x) > 480 || Math.abs(at.z) > 480 || this.world.sample(at.x, at.y, at.z) < 17 || !this.world.clear(p.sub, at)) continue;
+    for (let n = 0; n < 900; n++) {
+      const a = ahead && n < 500 ? p.sub.yaw + (this.random() - 0.5) * 1.1 : this.random() * Math.PI * 2, d = 190 + this.random() * 110;
+      const x = p.sub.x + Math.sin(a) * d, z = p.sub.z + Math.cos(a) * d, floor = n < 200 ? -200 : this.world.roofAt(x, z) + 19;      // over higher ground, look above it
+      const at = { x, y: clamp(Math.max(floor, p.sub.y + (this.random() - 0.5) * 50), -200, -14), z, yaw: this.random() * Math.PI * 2 };
+      if (Math.max(Math.abs(at.x), Math.abs(at.z)) > LIMIT - 95 || this.world.sample(at.x, at.y, at.z) < 17 || !this.world.clear(p.sub, at)) continue;
       q.sub = newSub(at); return;
     }
   }

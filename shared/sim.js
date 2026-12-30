@@ -19,7 +19,7 @@ const HULL_POINTS = [1, 0.6, 0.2, -0.2, -0.6, -1].map((k) => k * HALF_LENGTH);
 
 export const RULES = {
   tubes: 2, reserve: 6, reload: 6, mines: 3, decoys: 2, pingCooldown: 8,
-  roundTime: 360, sweepTime: 75, sweepEvery: 15, winsNeeded: 2, maxRounds: 5,
+  roundTime: 600, sweepTime: 75, sweepEvery: 15, winsNeeded: 2, maxRounds: 5,
   mastDepth: 10, mastSpeed: 4, mastTime: 10, mastCooldown: 20,   // metres, m/s, seconds up for a report, seconds between
   radioError: 60, radioRadius: 80, radioShow: 25,                // how far off the report can be, the circle drawn, seconds shown
 };

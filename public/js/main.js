@@ -209,7 +209,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) { gam
 // ---- the frame loop ---------------------------------------------------------------------
 /** Behind the menu, a sub idles past a coral head. */
 function showcase(t, dt) {
-  const w = ocean.world, h = w.coralHeads.reduce((a, b) => (Math.hypot(a.x - w.map.shelves[0].x, a.z - w.map.shelves[0].z) < Math.hypot(b.x - w.map.shelves[0].x, b.z - w.map.shelves[0].z) ? a : b));
+  const w = ocean.world, m = w.map.showcase, h = m ? { ...m, tall: -7 } : w.coralHeads.reduce((a, b) => (Math.hypot(a.x - w.map.shelves[0].x, a.z - w.map.shelves[0].z) < Math.hypot(b.x - w.map.shelves[0].x, b.z - w.map.shelves[0].z) ? a : b));
   const a = t * 0.045, y = Math.min(-9, Math.max(h.y + h.tall + 7, w.topAt(h.x + Math.cos(a) * 34, h.z + Math.sin(a) * 34) + 9)); showcase.y = showcase.y === undefined ? y : showcase.y + (y - showcase.y) * Math.min(1, dt * 0.7);
   const s = { x: h.x + Math.cos(a) * 34, y: showcase.y, z: h.z + Math.sin(a) * 34, yaw: -a, pitch: 0, speed: 2, yr: 0 }; ocean.sub(0, s, dt, 1); ocean.sub(1, null, dt);
   const q = a + 0.42; let cx = h.x + Math.cos(q) * 62, cz = h.z + Math.sin(q) * 62; ocean.camera.position.set(cx, Math.min(-3, Math.max(s.y - 2, w.topAt(cx, cz) + 5)), cz); ocean.camera.lookAt(s.x, s.y + 1, s.z); ocean.camera.rotateY(0.24);

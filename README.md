@@ -59,7 +59,7 @@ The server decides everything. While you are still fighting, it only sends you w
 browser can't reveal a hidden enemy. Someone already sunk in a match of 3 or 4 is sent everything, so they can watch.
 
 **Tuning:** how the submarine handles is in `HANDLING` (`shared/sim.js`); weapon and round settings are in `RULES` (`shared/sim.js`) and at the top of `server/room.js`.
-Battlegrounds are lists of shelves, trenches, mountains, caves and sandbars in `shared/maps.js`.
+Battlegrounds are lists of shelves, trenches, mountains, caves and sandbars in `shared/maps.js`. The buildings of Atlantis are in `shared/ruins.js`.
 
 The sonar operator's voice is recorded with a free speech model; see [VOICE.md](VOICE.md).
 

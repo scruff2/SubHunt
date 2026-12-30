@@ -1,5 +1,6 @@
 // Underwater optics shared by every material and by the post-processing passes.
 import * as THREE from 'three';
+import { HALF, NX } from '../../shared/world.js';
 
 export const SUN_DIR = new THREE.Vector3(0.34, 0.9, 0.22).normalize();
 
@@ -19,7 +20,7 @@ uniform float uTime; uniform sampler2D uTopTex; uniform sampler2D uCaustic; unif
 uniform vec4 uPing[2]; uniform vec3 uPingCol[2]; uniform vec4 uShade[2]; uniform vec3 uShadeDir[2];
 const vec3 KD  = vec3(.036, .0105, .0072);   // daylight lost per metre of depth
 const vec3 EXT = vec3(.034, .0125, .0098);   // light lost per metre of travel
-vec2 topAt(vec2 p) { return texture2D(uTopTex, (p / 1200. + .5) * (200. / 201.) + .5 / 201.).rg; }
+vec2 topAt(vec2 p) { return texture2D(uTopTex, (p / ${(HALF * 2).toFixed(1)} + .5) * ${((NX - 1) / NX).toFixed(6)} + ${(0.5 / NX).toFixed(6)}).rg; }
 /* Is the way to the sun clear of rock? Soft-edged, softer with distance. */
 float sunOpen(vec3 p) {
   vec2 s = uSunDir.xz / uSunDir.y; float o = 1.;
@@ -87,9 +88,10 @@ function swap(src, find, add) {
  * Puts a standard physically based material under water. Hooks add GLSL:
  *   head / vHead   declarations, vertex   edits `transformed` / `objectNormal`,
  *   albedo         edits diffuseColor.rgb and roughnessFactor (world position is vWPos),
+ *   sunAt          where the way to the sun is looked up (a wall must not shade itself),
  *   bump           edits `wN`, the world-space normal, emit   edits totalEmissiveRadiance
  */
-export function underwater(material, { uniforms = {}, head = '', vHead = '', vertexNormal = '', vertex = '', albedo = '', bump = '', emit = '' } = {}) {
+export function underwater(material, { uniforms = {}, head = '', vHead = '', vertexNormal = '', vertex = '', albedo = '', bump = '', emit = '', sunAt = 'vWPos' } = {}) {
   material.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, U, uniforms);
     s.vertexShader = s.vertexShader
@@ -103,7 +105,7 @@ export function underwater(material, { uniforms = {}, head = '', vHead = '', ver
           #endif
           vWPos = (modelMatrix * wp).xyz; vWNorm = normalize(mat3(modelMatrix) * wn); }`);
     let lights = THREE.ShaderChunk.lights_fragment_begin;
-    lights = swap(lights, DIR, `${DIR}\ndirectLight.color *= sunlight(vWPos);`);
+    lights = swap(lights, DIR, `${DIR}\ndirectLight.color *= sunlight(${sunAt});`);
     lights = swap(lights, SPOT, `${SPOT}\ndirectLight.color *= exp(-EXT * distance(spotLight.position, geometryPosition));`);
     lights = swap(lights, POINT, `${POINT}\ndirectLight.color *= exp(-EXT * distance(pointLight.position, geometryPosition));`);
     lights = swap(lights, AMB, 'vec3 irradiance = ambientLight(vWPos, inverseTransformDirection(normal, viewMatrix)) * 2.2 * occlusion;');
@@ -114,6 +116,6 @@ export function underwater(material, { uniforms = {}, head = '', vHead = '', ver
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${emit}`)
       .replace('#include <lights_fragment_begin>', lights);
   };
-  material.customProgramCacheKey = () => vHead + vertex + head + albedo + bump + emit;
+  material.customProgramCacheKey = () => vHead + vertex + head + albedo + bump + emit + sunAt;
   return material;
 }

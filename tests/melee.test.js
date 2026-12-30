@@ -6,7 +6,7 @@ import { rng } from '../shared/noise.js';
 import { newSub, RULES } from '../shared/sim.js';
 import { Room } from '../server/room.js';
 
-const worlds = [0, 1, 2].map((i) => new World(i)), world = worlds[0];
+const worlds = [0, 1, 2, 3].map((i) => new World(i)), world = worlds[0];
 const flush = () => new Promise((r) => setImmediate(r));
 async function run(room, seconds) { for (let i = 0; i < seconds * 30; i++) { room.step(); await null; } await flush(); }
 /** A room with `seats` places and `n` players in it; the match starts by itself when they are the same. */

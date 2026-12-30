@@ -2,10 +2,12 @@
 // The server collides against it and the client meshes the same samples,
 // so what you see is exactly what you hit.
 import { MAPS } from './maps.js';
+import { buildCity, solidDistance, reach, rise } from './ruins.js';
 import { hash3, noise2, noise3, fbm2, rng } from './noise.js';
 
-export const HALF = 600;          // world spans -HALF..HALF on x and z
-export const LIMIT = 575;         // subs are held inside this
+export const HALF = 1200;         // world spans -HALF..HALF on x and z
+export const LIMIT = 1150;        // subs are held inside this
+export const RING = 700;          // match starts happen this far from the middle: out of earshot of each other
 export const CELL = 6;
 export const NX = (HALF * 2) / CELL + 1;
 export const NY = 52;
@@ -13,6 +15,9 @@ export const Y0 = -306;           // y of the lowest sample; the top sample is y
 export const THERMOCLINE = -105;  // sound bends here: contacts across it are fainter
 export const CRUSH = -255;
 
+/** The field is kept in whole centimetres, which halves its memory. */
+export const FINE = 100; const pack = (f) => Math.round(clamp(f, -327, 327) * FINE);
+const BIN = 24, BINS = (HALF * 2) / BIN, NEAR = 16;      // solids are looked up by the square they are near
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -31,10 +36,12 @@ function distToPath2(x, z, pts) {
 }
 
 export class World {
-  constructor(mapIndex) {
+  /** `made` holds the samples of a world already worked out elsewhere. */
+  constructor(mapIndex, made = null) {
     this.index = mapIndex;
     this.map = MAPS[mapIndex];
-    this.field = new Float32Array(NX * NX * NY);
+    if (made) { Object.assign(this, made); return; }
+    this.field = new Int16Array(NX * NX * NY);
     this.top = new Float32Array(NX * NX);     // highest rock in each column
     this.reef = new Float32Array(NX * NX);    // coral cover, 0..1
     this.sand = new Float32Array(NX * NX);    // soft sandbar, 0..1
@@ -44,6 +51,8 @@ export class World {
     this.#growCoralHeads();
     this.#carveCaves();
     this.#findTops();
+    this.roof = this.top;                     // like `top`, with the roofs of buildings
+    if (this.map.city) this.#raiseCity();
     this.crates = this.#placeCrates();
     this.spawns = this.#findSpawns();
   }
@@ -62,8 +71,8 @@ export class World {
 
   /** Terrain height before caves and coral heads. */
   baseHeight(x, z) {
-    const m = this.map, s = m.seed;
-    const wx = x + 26 * noise2(x / 90, z / 90, s + 1), wz = z + 26 * noise2(x / 90, z / 90, s + 2);
+    const m = this.map, s = m.seed, bend = m.city ? 26 * smooth(m.city - 60, m.city + 90, Math.hypot(x, z)) : 26;      // what people built is straight
+    const wx = x + bend * noise2(x / 90, z / 90, s + 1), wz = z + bend * noise2(x / 90, z / 90, s + 2);
     let h = m.base + 30 * fbm2(x / 150, z / 150, s + 3, 4);
     for (const f of m.shelves) {
       const k = smooth(f.r, f.r - 85, Math.hypot(wx - f.x, wz - f.z));
@@ -83,7 +92,7 @@ export class World {
     const [bar, crest] = this.#bar(x, z);
     if (bar > 0) h = Math.max(h, lerp(h, crest, bar));
     const edge = (x * x * x * x + z * z * z * z) ** 0.25;
-    h = lerp(h, -13 + 5 * noise2(x / 30, z / 30, s + 7), smooth(500, 592, edge));
+    h = lerp(h, -13 + 5 * noise2(x / 30, z / 30, s + 7), smooth(HALF - 125, HALF - 33, edge));
     return clamp(h, -292, -9);
   }
 
@@ -103,7 +112,7 @@ export class World {
         const y = Y0 + j * CELL;
         let f = (y - h) * norm;
         if (Math.abs(f) < 20 && y < -14) f += crag * noise3(x / 27, y / 27, z / 27, seed + 9);
-        field[j * NX * NX + c] = f;
+        field[j * NX * NX + c] = pack(f);
       }
       if (h > -86) this.reef[c] = smooth(-86, -64, h) * smooth(-0.25, 0.25, fbm2(x / 60, z / 60, seed + 11, 3) + 0.12) * smooth(1.1, 0.5, slope) * (1 - soft);
     }
@@ -116,17 +125,17 @@ export class World {
     const k0 = clamp(Math.floor((z0 + HALF) / CELL), 0, NX - 1), k1 = clamp(Math.ceil((z1 + HALF) / CELL), 0, NX - 1);
     for (let j = j0; j <= j1; j++) for (let k = k0; k <= k1; k++) for (let i = i0; i <= i1; i++) {
       const c = (j * NX + k) * NX + i;
-      this.field[c] = fn(i * CELL - HALF, Y0 + j * CELL, k * CELL - HALF, this.field[c]);
+      this.field[c] = pack(fn(i * CELL - HALF, Y0 + j * CELL, k * CELL - HALF, this.field[c] / FINE));
     }
   }
 
   #growCoralHeads() {
     const rand = rng(this.map.seed + 21);
     this.coralHeads = [];
-    for (let n = 0; n < 1400 && this.coralHeads.length < 90; n++) {
-      const x = (rand() * 2 - 1) * 530, z = (rand() * 2 - 1) * 530, r = 8 + rand() * 7, tall = 10 + rand() * 14;
+    for (let n = 0; n < 5600 && this.coralHeads.length < 360; n++) {
+      const x = (rand() * 2 - 1) * (HALF - 140), z = (rand() * 2 - 1) * (HALF - 140), r = 8 + rand() * 7, tall = 10 + rand() * 14;
       const c = Math.round((z + HALF) / CELL) * NX + Math.round((x + HALF) / CELL);
-      if (this.reef[c] < 0.55) continue;
+      if (this.reef[c] < 0.55 || Math.hypot(x, z) < (this.map.city ?? 0) || this.map.shelves.some((s) => Math.hypot(s.x - x, s.z - z) < r + 26)) continue;      // supplies wait there
       if (this.coralHeads.some((o) => Math.hypot(o.x - x, o.z - z) < 30)) continue;
       const y = this.baseHeight(x, z), t = Math.min(tall, -12 - y);
       if (t < 7) continue;
@@ -171,7 +180,7 @@ export class World {
           const py = y + 7 * Math.sin(step * 0.9 + ai * 2);
           pts.push([x, py, z]);
           if (step > 2 && this.baseHeight(x, z) < py - r - 2) break;   // reached open water
-          if (Math.abs(x) > 520 || Math.abs(z) > 520) break;
+          if (Math.max(Math.abs(x), Math.abs(z)) > HALF - 150) break;
         }
         this.#carve(pts, r);
       });
@@ -188,9 +197,22 @@ export class World {
     }
   }
 
+  /** Puts up the buildings, notes which squares they are near, and how high their roofs are. */
+  #raiseCity() {
+    this.solids = buildCity(this); this.bins = new Array(BINS * BINS); this.roof = this.top.slice();
+    for (const s of this.solids) {
+      const far = reach(s) + NEAR, cell = (v) => clamp(Math.floor((v + HALF) / BIN), 0, BINS - 1);
+      for (let k = cell(s.z - far); k <= cell(s.z + far); k++) for (let i = cell(s.x - far); i <= cell(s.x + far); i++) (this.bins[k * BINS + i] ??= []).push(s);
+      if (Math.min(s.r ?? 99, s.hx ?? 99, s.hz ?? 99) < 4) continue;      // too thin to matter for shade
+      const high = s.y + rise(s), n = Math.ceil(reach(s) / CELL) + 1, ci = Math.round((s.x + HALF) / CELL), ck = Math.round((s.z + HALF) / CELL);
+      for (let k = ck - n; k <= ck + n; k++) for (let i = ci - n; i <= ci + n; i++) if (i >= 0 && k >= 0 && i < NX && k < NX && solidDistance(s, i * CELL - HALF, s.y + 0.1, k * CELL - HALF) <= 0) this.roof[k * NX + i] = Math.max(this.roof[k * NX + i], high);
+    }
+  }
+
   #placeCrates() {
     const out = this.chambers.map((c) => ({ x: c.x, y: c.y, z: c.z }));
-    for (const s of this.map.shelves) out.push({ x: s.x, y: Math.min(-14, this.topAt(s.x, s.z) + 13), z: s.z });
+    for (const s of [this.temple, this.pyramid]) if (s) out.push({ x: s.x, y: s === this.temple ? s.y + 11 : s.y, z: s.z });
+    for (const s of this.map.shelves) if (!s.bare) out.push({ x: s.x, y: Math.min(-14, this.topAt(s.x, s.z) + 13), z: s.z });
     return out;
   }
 
@@ -199,9 +221,9 @@ export class World {
     let best = null;
     for (let n = 0; n < 60; n++) {
       const a = (n / 60) * Math.PI, pair = [a, a + Math.PI].map((q) => {
-        const x = Math.sin(q) * 445, z = Math.cos(q) * 445;
+        const x = Math.sin(q) * RING, z = Math.cos(q) * RING;
         let ground = -400;
-        for (let dx = -36; dx <= 36; dx += 12) for (let dz = -36; dz <= 36; dz += 12) ground = Math.max(ground, this.topAt(x + dx, z + dz));
+        for (let dx = -36; dx <= 36; dx += 12) for (let dz = -36; dz <= 36; dz += 12) ground = Math.max(ground, this.roofAt(x + dx, z + dz));
         return { x, z, ground, y: clamp(ground + 24, -115, -16), yaw: Math.atan2(-x, -z) };
       });
       const cost = Math.abs(pair[0].ground - pair[1].ground) + 3 * Math.max(0, pair[0].ground + 42, pair[1].ground + 42)
@@ -216,8 +238,8 @@ export class World {
     if (n <= 2) return this.spawns;
     this.rings ??= new Map(); if (this.rings.has(n)) return this.rings.get(n);
     const spot = (a) => {
-      const x = Math.sin(a) * 445, z = Math.cos(a) * 445; let ground = -400;
-      for (let dx = -36; dx <= 36; dx += 12) for (let dz = -36; dz <= 36; dz += 12) ground = Math.max(ground, this.topAt(x + dx, z + dz));
+      const x = Math.sin(a) * RING, z = Math.cos(a) * RING; let ground = -400;
+      for (let dx = -36; dx <= 36; dx += 12) for (let dz = -36; dz <= 36; dz += 12) ground = Math.max(ground, this.roofAt(x + dx, z + dz));
       return { x, z, ground, y: clamp(ground + 24, -115, -16), yaw: Math.atan2(-x, -z) };
     };
     const all = Array.from({ length: 180 }, (_, i) => spot((i / 180) * Math.PI * 2)), step = 180 / n; let best = null;
@@ -230,15 +252,22 @@ export class World {
     this.rings.set(n, best.ring); return best.ring;
   }
 
-  /** Approximate distance to rock at a point; negative inside rock. */
+  /** Approximate distance to anything solid at a point; negative inside it. */
   sample(x, y, z) {
+    let d = this.ground(x, y, z); const near = this.bins?.[clamp(Math.floor((z + HALF) / BIN), 0, BINS - 1) * BINS + clamp(Math.floor((x + HALF) / BIN), 0, BINS - 1)];
+    if (near) for (const s of near) if (Math.abs(y - s.y) - rise(s) < d) { const q = solidDistance(s, x, y, z); if (q < d) d = q; }
+    return d;
+  }
+
+  /** The same for the sea floor alone, without buildings. */
+  ground(x, y, z) {
     const over = y > 0 ? y : 0;
     const fx = clamp((x + HALF) / CELL, 0, NX - 1.001), fy = clamp((y - Y0) / CELL, 0, NY - 1.001), fz = clamp((z + HALF) / CELL, 0, NX - 1.001);
     const i = fx | 0, j = fy | 0, k = fz | 0, u = fx - i, v = fy - j, w = fz - k;
     const f = this.field, c = (j * NX + k) * NX + i, up = NX * NX;
     const a = lerp(lerp(f[c], f[c + 1], u), lerp(f[c + NX], f[c + NX + 1], u), w);
     const b = lerp(lerp(f[c + up], f[c + up + 1], u), lerp(f[c + up + NX], f[c + up + NX + 1], u), w);
-    return lerp(a, b, v) + over;
+    return lerp(a, b, v) / FINE + over;
   }
 
   /** Unit vector pointing away from rock. */
@@ -257,6 +286,7 @@ export class World {
     return lerp(lerp(a[c], a[c + 1], u), lerp(a[c + NX], a[c + NX + 1], u), w);
   }
   topAt(x, z) { return this.#grid2(this.top, x, z); }
+  roofAt(x, z) { return this.#grid2(this.roof, x, z); }
   sandAt(x, z) { return this.#grid2(this.sand, x, z); }
   reefAt(x, z) { return this.#grid2(this.reef, x, z); }
 
@@ -266,7 +296,7 @@ export class World {
   /** 1 in open water, falling to 0 under a cave roof. */
   skyAt(x, y, z) {
     let open = 0;
-    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) open += smooth(16, 2, this.topAt(x + a * 9, z + b * 9) - y);
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) open += smooth(16, 2, this.roofAt(x + a * 9, z + b * 9) - y);
     return open / 9;
   }
 

@@ -11,7 +11,7 @@ const source = fs.readFileSync(new URL('../public/js/game.js', import.meta.url),
 const { Game } = await import('data:text/javascript,' + encodeURIComponent(source));
 
 test('every seat can enter a match and finds its own sub where the server put it', () => {
-  for (const map of [0, 1, 2]) for (const seats of [2, 3, 4]) {
+  for (const map of [0, 1, 2, 3]) for (const seats of [2, 3, 4]) {
     const world = new World(map), room = new Room('SEATS', world, rng(3), false, seats), log = Array.from({ length: seats }, () => []);
     for (let i = 0; i < seats; i++) room.join('P' + i, (m) => log[i].push(m));
     room.step(); room.step();

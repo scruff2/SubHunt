@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { rng, noise3 } from '../../shared/noise.js';
 import { underwater } from './water.js';
+import { HALF } from '../../shared/world.js';
 
 const flat = (g) => { const o = g.index ? g.toNonIndexed() : g; for (const k of Object.keys(o.attributes)) if (!['position', 'normal', 'uv'].includes(k)) o.deleteAttribute(k); return o; };
 
@@ -174,8 +175,9 @@ export class Life {
       bins.get(key).items.push({ m: new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(scale, scale * sy * (0.85 + rand() * 0.3), scale)), c: col.clone() });
     };
     const patch = (x, z) => 0.5 + 0.5 * noise3(x / 24, 3, z / 24, world.map.seed + 40);
-    for (let i = 0; i < 60000; i++) {
-      const x = (rand() * 2 - 1) * 585, z = (rand() * 2 - 1) * 585, y = world.topAt(x, z), reef = world.reefAt(x, z), sand = world.sandAt(x, z), roll = rand();
+    for (let i = 0; i < 240000; i++) {
+      const x = (rand() * 2 - 1) * (HALF - 15), z = (rand() * 2 - 1) * (HALF - 15), y = world.topAt(x, z), reef = world.reefAt(x, z), sand = world.sandAt(x, z), roll = rand();
+      if (world.solids && world.sample(x, y + 1.2, z) < 0.8) continue;      // a building stands here
       world.normal(x, y, z, n);
       if (reef > 0.4 && n[1] > 0.25) {
         const lush = reef * (0.35 + patch(x, z)); if (rand() > lush * 1.25) continue;
@@ -189,6 +191,17 @@ export class Life {
         const s = 0.8 + rand() * 0.35, fits = KELP.filter((h) => h * s * 1.15 < -y - 1.5).length; put('kelp' + Math.max(0, fits - 1 - (rand() < 0.35 ? 1 : 0)), x, y - 0.2, z, s, n, 0.05);
       }
       else if (roll < 0.06) { const s = 0.7 + rand() ** 3 * 4.6; put('rock', x, y - s * 0.25, z, s, n, 0.5); }
+    }
+    // Ruins are gardens too: coral, fans and grass on every ledge and roof, and a glow inside the halls.
+    const tops = (world.solids ?? []).filter((s) => s.k === 'box' && Math.min(s.hx, s.hz) > 2.4 && s.look === 'box');
+    for (let i = 0; i < tops.length * 16; i++) {
+      const s = tops[Math.floor(rand() * tops.length)], u = (rand() * 2 - 1) * s.hx * 0.95, v = (rand() * 2 - 1) * s.hz * 0.95, x = s.x + u * s.c + v * s.s, z = s.z - u * s.s + v * s.c, y = s.y + s.hy, roll = rand();
+      if (y > -9 || y < -100 || world.sample(x, y + 1, z) < 0.7) continue;
+      const k = roll < 0.3 ? 'fan' : roll < 0.55 ? 'stag' : roll < 0.7 ? 'brain' : roll < 0.82 ? 'tube' : 'grass'; put(k, x, y - 0.3, z, { fan: 0.8, stag: 0.9, brain: 0.5, tube: 0.8, grass: 1 }[k] * (0.8 + rand() * 1.1), [0, 1, 0]);
+    }
+    for (const [h, a, b, turn] of [[world.temple, 28, 48, 0], [world.pyramid, 11, 60, 0.35]]) if (h) for (let i = 0; i < 90; i++) {
+      const u = (i % 2 ? 1 : -1) * (a - rand() * 3), v = (rand() * 2 - 1) * b, x = h.x + u * Math.cos(turn) + v * Math.sin(turn), z = h.z - u * Math.sin(turn) + v * Math.cos(turn), y = world.floorBelow(x, h.y + 1, z);
+      for (let c = 0; c < 3; c++) put('glow', x + rand() - 0.5, y + 0.2, z + rand() - 0.5, 0.35 + rand() * 0.6, [0, 1, 0], 1);
     }
     // Glowing polyps light the way through caves.
     for (const t of [...world.tunnels, ...world.chambers.map((c) => ({ pts: [[c.x - 9, c.y, c.z], [c.x + 9, c.y, c.z]], r: c.r, dense: 45 }))]) for (let s = 1; s < t.pts.length; s++) {

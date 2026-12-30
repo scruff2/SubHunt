@@ -4,6 +4,9 @@
 //   mounts:   seamounts; `cave` hollows a chamber with a tunnel at each angle (degrees)
 //   sandbars: soft banks just under the surface that ground a careless sub, as [x, z] points
 //   tunnels:  extra passages through solid rock, as points [x, y, z]
+//   city:     ruins (see ruins.js) on level ground within this distance of the middle; `bare` shelves get no supplies
+const ring = (r) => Array.from({ length: 49 }, (_, i) => [Math.sin((i / 24) * Math.PI) * r, Math.cos((i / 24) * Math.PI) * r]);
+
 export const MAPS = [
   {
     id: 'coral', name: 'Coral Shelf', seed: 4107, base: -122,
@@ -11,17 +14,36 @@ export const MAPS = [
     shelves: [
       { x: -300, z: 270, r: 260, top: -48 },
       { x: 250, z: -340, r: 220, top: -54 },
+      { x: -820, z: 620, r: 270, top: -46 },
+      { x: 760, z: -760, r: 280, top: -52 },
+      { x: 780, z: 520, r: 240, top: -50 },
+      { x: -820, z: -130, r: 220, top: -56 },
+      { x: 40, z: 860, r: 230, top: -52 },
+      { x: -180, z: -880, r: 240, top: -50 },
     ],
     sandbars: [
       { pts: [[-450, 130], [-330, 170], [-215, 285]], width: 72, top: -11 },
       { pts: [[-380, 430], [-250, 445], [-150, 400]], width: 66, top: -13 },
       { pts: [[120, -290], [215, -235], [350, -250]], width: 70, top: -11 },
+      { pts: [[-960, 690], [-860, 755], [-730, 740]], width: 76, top: -11 },
+      { pts: [[630, -850], [740, -895], [870, -860]], width: 74, top: -12 },
+      { pts: [[880, 430], [915, 540], [860, 640]], width: 70, top: -12 },
+      { pts: [[-70, 950], [50, 985], [150, 940]], width: 70, top: -11 },
     ],
-    trenches: [{ pts: [[-600, -330], [-290, -200], [20, -90], [170, 110], [320, 320], [400, 600]], width: 78, floor: -240 }],
+    trenches: [
+      { pts: [[-1240, -560], [-900, -470], [-600, -330], [-290, -200], [20, -90], [170, 110], [320, 320], [400, 600], [520, 860], [500, 1240]], width: 78, floor: -240 },
+      { pts: [[1240, -300], [860, -240], [620, -60], [560, 180], [330, 330]], width: 64, floor: -215 },
+    ],
     mounts: [
       { x: -60, z: 110, r: 175, top: -20, cave: { y: -92, r: 16, chamber: 31, angles: [20, 150, 265] } },
       { x: 350, z: 20, r: 165, top: -30, cave: { y: -94, r: 15, chamber: 27, angles: [80, 250] } },
       { x: -330, z: -400, r: 130, top: -52 },
+      { x: -560, z: -760, r: 170, top: -30, cave: { y: -92, r: 15, chamber: 28, angles: [60, 230] } },
+      { x: 840, z: 900, r: 165, top: -34, cave: { y: -93, r: 15, chamber: 27, angles: [200, 320] } },
+      { x: -480, z: 820, r: 165, top: -26, cave: { y: -92, r: 16, chamber: 29, angles: [100, 300] } },
+      { x: 420, z: -640, r: 155, top: -40, cave: { y: -94, r: 15, chamber: 26, angles: [30, 190] } },
+      { x: -980, z: 230, r: 140, top: -58 },
+      { x: 980, z: 110, r: 150, top: -48 },
     ],
     tunnels: [{ r: 14, pts: [[-60, -92, 110], [10, -130, 45], [75, -178, -10], [95, -190, 12]] }],
   },
@@ -31,20 +53,40 @@ export const MAPS = [
     shelves: [
       { x: -80, z: 430, r: 190, top: -50 },
       { x: 80, z: -430, r: 190, top: -50 },
+      { x: -890, z: 780, r: 220, top: -50 },
+      { x: 890, z: -780, r: 220, top: -50 },
+      { x: 300, z: 900, r: 230, top: -50 },
+      { x: -300, z: -900, r: 230, top: -50 },
     ],
     sandbars: [
       { pts: [[-215, 400], [-90, 350], [40, 375]], width: 70, top: -11 },
       { pts: [[215, -400], [90, -350], [-40, -375]], width: 70, top: -11 },
       { pts: [[-480, 330], [-420, 420]], width: 95, top: -22 },
       { pts: [[480, -330], [420, -420]], width: 95, top: -22 },
+      { pts: [[190, 800], [300, 775], [410, 810]], width: 72, top: -11 },
+      { pts: [[-190, -800], [-300, -775], [-410, -810]], width: 72, top: -11 },
+      { pts: [[-930, 665], [-820, 690], [-775, 780]], width: 76, top: -12 },
+      { pts: [[930, -665], [820, -690], [775, -780]], width: 76, top: -12 },
     ],
-    trenches: [{ pts: [[-620, 70], [-300, -40], [0, 20], [300, -40], [620, 50]], width: 140, floor: -286 }],
+    trenches: [
+      { pts: [[-1240, -60], [-920, 110], [-620, 70], [-300, -40], [0, 20], [300, -40], [620, 50], [920, -110], [1240, 60]], width: 140, floor: -286 },
+      { pts: [[-540, 1240], [-500, 900], [-620, 600], [-760, 330], [-800, 100]], width: 80, floor: -250 },
+      { pts: [[540, -1240], [500, -900], [620, -600], [760, -330], [800, -100]], width: 80, floor: -250 },
+    ],
     mounts: [
       { x: 0, z: 20, r: 190, top: -96, cave: { y: -205, r: 19, chamber: 34, angles: [88, 272] } },
       { x: -290, z: 250, r: 160, top: -34, cave: { y: -104, r: 15, chamber: 27, angles: [30, 200] } },
       { x: 290, z: -250, r: 160, top: -34, cave: { y: -104, r: 15, chamber: 27, angles: [210, 20] } },
       { x: 330, z: 290, r: 120, top: -72 },
       { x: -330, z: -290, r: 120, top: -72 },
+      { x: 640, z: 440, r: 170, top: -34, cave: { y: -104, r: 15, chamber: 28, angles: [200, 330] } },
+      { x: -640, z: -440, r: 170, top: -34, cave: { y: -104, r: 15, chamber: 28, angles: [20, 150] } },
+      { x: 820, z: 870, r: 165, top: -40, cave: { y: -106, r: 15, chamber: 27, angles: [250, 20] } },
+      { x: -820, z: -870, r: 165, top: -40, cave: { y: -106, r: 15, chamber: 27, angles: [70, 200] } },
+      { x: -160, z: 780, r: 140, top: -66 },
+      { x: 160, z: -780, r: 140, top: -66 },
+      { x: -1000, z: 430, r: 130, top: -70 },
+      { x: 1000, z: -430, r: 130, top: -70 },
     ],
     tunnels: [
       { r: 14, pts: [[-290, -104, 250], [-270, -140, 160], [-250, -190, 60], [-245, -205, 0]] },
@@ -53,18 +95,28 @@ export const MAPS = [
   },
   {
     id: 'cathedral', name: 'Cathedral Seamounts', seed: 7741, base: -160,
-    blurb: 'Five hollow mountains. Every one has a way through.',
+    blurb: 'Thirteen hollow mountains. Every one has a way through.',
     shelves: [
       { x: 0, z: 460, r: 160, top: -50 },
       { x: 0, z: -460, r: 160, top: -50 },
+      { x: 960, z: 400, r: 175, top: -52 },
+      { x: -960, z: -400, r: 175, top: -52 },
+      { x: 960, z: -840, r: 195, top: -50 },
+      { x: -960, z: 840, r: 195, top: -50 },
+      { x: -340, z: 960, r: 165, top: -52 },
+      { x: 340, z: -960, r: 165, top: -52 },
     ],
     sandbars: [
       { pts: [[-110, 410], [0, 375], [110, 405]], width: 68, top: -11 },
       { pts: [[110, -410], [0, -375], [-110, -405]], width: 68, top: -11 },
+      { pts: [[865, 320], [960, 290], [1040, 325]], width: 68, top: -11 },
+      { pts: [[-865, -320], [-960, -290], [-1040, -325]], width: 68, top: -11 },
+      { pts: [[845, -840], [868, -745], [955, -712]], width: 72, top: -12 },
+      { pts: [[-845, 840], [-868, 745], [-955, 712]], width: 72, top: -12 },
     ],
     trenches: [
-      { pts: [[-620, 30], [-420, -10], [-230, 0]], width: 80, floor: -262 },
-      { pts: [[230, 0], [420, 10], [620, -30]], width: 80, floor: -262 },
+      { pts: [[-1240, 300], [-940, 330], [-720, 250], [-560, 60], [-420, -10], [-230, 0]], width: 80, floor: -262 },
+      { pts: [[230, 0], [420, 10], [560, -60], [720, -250], [940, -330], [1240, -300]], width: 80, floor: -262 },
     ],
     mounts: [
       { x: 0, z: 0, r: 235, top: -16, cave: { y: -122, r: 18, chamber: 42, angles: [10, 100, 190, 280] } },
@@ -72,7 +124,45 @@ export const MAPS = [
       { x: 290, z: -260, r: 150, top: -48, cave: { y: -124, r: 15, chamber: 26, angles: [300, 150] } },
       { x: 290, z: 260, r: 150, top: -60, cave: { y: -126, r: 15, chamber: 25, angles: [230, 60] } },
       { x: -290, z: -260, r: 150, top: -60, cave: { y: -126, r: 15, chamber: 25, angles: [50, 240] } },
+      { x: 760, z: 40, r: 185, top: -34, cave: { y: -122, r: 16, chamber: 30, angles: [70, 240] } },
+      { x: -760, z: -40, r: 185, top: -34, cave: { y: -122, r: 16, chamber: 30, angles: [250, 60] } },
+      { x: 610, z: 670, r: 170, top: -44, cave: { y: -124, r: 15, chamber: 28, angles: [40, 200] } },
+      { x: -610, z: -670, r: 170, top: -44, cave: { y: -124, r: 15, chamber: 28, angles: [220, 20] } },
+      { x: 600, z: -640, r: 160, top: -50, cave: { y: -124, r: 15, chamber: 27, angles: [130, 290] } },
+      { x: -600, z: 640, r: 160, top: -50, cave: { y: -124, r: 15, chamber: 27, angles: [310, 110] } },
+      { x: 50, z: 860, r: 175, top: -30, cave: { y: -122, r: 16, chamber: 30, angles: [90, 330] } },
+      { x: -50, z: -860, r: 175, top: -30, cave: { y: -122, r: 16, chamber: 30, angles: [270, 150] } },
     ],
     tunnels: [],
+  },
+  {
+    id: 'atlantis', name: 'Atlantis', seed: 3307, base: -126, city: 580,
+    blurb: 'A drowned city ringed by canals, with temples to sail through.',
+    shelves: [
+      { x: 0, z: 0, r: 580, top: -76, bare: true },
+      { x: 0, z: 0, r: 213, top: -62, bare: true },
+      { x: 880, z: 60, r: 200, top: -50 },
+      { x: 330, z: -930, r: 210, top: -50 },
+      { x: -270, z: 930, r: 205, top: -52 },
+    ],
+    sandbars: [
+      { pts: [[800, -50], [880, -72], [965, -40]], width: 70, top: -11 },
+      { pts: [[235, -815], [335, -800], [430, -825]], width: 70, top: -11 },
+      { pts: [[-355, 820], [-265, 800], [-175, 825]], width: 70, top: -12 },
+    ],
+    trenches: [
+      { pts: ring(255), width: 42, floor: -138 },
+      { pts: ring(410), width: 42, floor: -138 },
+      { pts: [[0, 1240], [0, 255]], width: 44, floor: -142 },
+      { pts: [[-1240, -160], [-960, -70], [-810, 130], [-720, 350], [-690, 700], [-780, 1240]], width: 125, floor: -288 },
+    ],
+    mounts: [
+      { x: -640, z: -690, r: 290, top: -12, cave: { y: -106, r: 18, chamber: 44, angles: [40, 130, 215, 320] } },
+      { x: 780, z: -560, r: 190, top: -32, cave: { y: -100, r: 16, chamber: 30, angles: [80, 260] } },
+      { x: 730, z: 790, r: 180, top: -36, cave: { y: -100, r: 15, chamber: 28, angles: [30, 220] } },
+      { x: -960, z: 520, r: 150, top: -60 },
+    ],
+    tunnels: [],
+    showcase: { x: 0, y: -37, z: 80 },
   },
 ];

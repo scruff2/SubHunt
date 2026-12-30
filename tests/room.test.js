@@ -138,9 +138,17 @@ test('subs cannot pass through each other, and ramming hurts both', async () => 
   assert.ok(closest > 5, `closest ${closest}`); assert.ok(d.a.hull < 95 && d.b.hull < 95 && d.a.hull > 40, `${d.a.hull} ${d.b.hull}`); assert.ok(d.events(0, 'rammed').length && d.events(1, 'rammed').length);
 });
 
+test('practice: a new target appears near the player anywhere on the map', () => {
+  for (const [x, z] of [[950, 300], [-300, -950], [900, 700]]) {
+    const room = new Room('FAR', world, rng(5), true), p = room.join('A', () => {}), q = room.players[1]; p.sub = newSub({ x, y: Math.max(-40, world.topAt(x, z) + 25), z, yaw: 0 });
+    for (let n = 0; n < 10; n++) { room.placeTarget(q, p); const d = Math.hypot(q.sub.x - x, q.sub.z - z); assert.ok(d < 305 && world.clear(p.sub, q.sub), `${x}, ${z}: ${d} m away`); }
+  }
+});
+
+const solo = [world, new World(1), new World(2), new World(3)];
 test('practice: a still, harmless target near the bow, replaced after it is sunk', async () => {
-  for (let map = 0; map < 3; map++) for (let seed = 1; seed < 12; seed++) {
-    const log = [], room = new Room('SOLO', map ? new World(map) : world, rng(seed), true), p = room.join('A', (m) => log.push(m)), q = room.players[1];
+  for (let map = 0; map < 4; map++) for (let seed = 1; seed < 12; seed++) {
+    const log = [], room = new Room('SOLO', solo[map], rng(seed), true), p = room.join('A', (m) => log.push(m)), q = room.players[1];
     const events = (e) => log.filter((m) => m.t === 'ev' && m.e === e).length, d = Math.hypot(q.sub.x - p.sub.x, q.sub.z - p.sub.z);
     assert.equal(room.phase, 'practice'); assert.ok(d >= 185 && d <= 305 && room.world.clear(p.sub, q.sub), `map ${map} seed ${seed}: ${d}`);
     const at = { ...q.sub }; await run(room, 5); assert.deepEqual([q.sub.x, q.sub.y, q.sub.z], [at.x, at.y, at.z]);

@@ -114,7 +114,7 @@ function onEvent(e) {
     case 'hit': sound.hit(); hurt = 1; ocean.shake = 3; break;
     case 'scored': hud.say('Hit!', 'good', 2.5); break;
     case 'target': hud.say(`Hit! Target hull at ${e.hull}%`, 'good', 3); break;
-    case 'newtarget': game.wrecks[e.slot] = null; game.radio = null; hud.say('New target nearby. Ping (Q) to find it.', '', 5); break;
+    case 'newtarget': game.replaced(e.slot); game.radio = null; hud.say('New target nearby. Ping (Q) to find it.', '', 5); break;
     case 'bump': sound.bump(); hurt = Math.max(hurt, 0.4); ocean.shake = Math.max(ocean.shake, 1.2); hud.say('Struck rock', 'bad', 2); break;
     case 'rammed': sound.hit(); hurt = Math.max(hurt, 0.6); ocean.shake = Math.max(ocean.shake, 2); hud.say('Collision!', 'bad', 2); break;
     case 'aground': sound.sand(); ocean.shake = 1; ocean.effects.silt(s.x, s.y - 3, s.z, 26, 6, 10, [0.7, 0.62, 0.45]); break;
@@ -138,7 +138,7 @@ function tellSunk(e, named) {
 }
 
 function toMenu() {
-  game = null; room = null; sound.hush(); document.body.className = 'menu'; refreshGames(); for (const id of ['#hud', '#lobby', '#practice', '#result', '#chart']) $(id).hidden = true; hud.banner(null); $('#pause').close(); document.body.classList.remove('ghost'); for (let n = 0; n < 4; n++) ocean.sub(n, null, 0); for (const k of ['torpedo', 'mine']) ocean.sweepProps(k); sound.frame(null, 1);
+  game = null; room = null; sound.hush(); document.body.className = 'menu'; refreshGames(); for (const id of ['#hud', '#lobby', '#practice', '#result', '#chart']) $(id).hidden = true; hud.banner(null); $('#pause').close(); document.body.classList.remove('ghost'); for (let n = 0; n < 4; n++) ocean.sub(n, null, 0); ocean.sunken([], 0); for (const k of ['torpedo', 'mine']) ocean.sweepProps(k); sound.frame(null, 1);
 }
 
 // ---- menus ---------------------------------------------------------------------------

@@ -68,6 +68,7 @@ export class Ocean {
     this.spots = [0, 1].map(() => { const l = new THREE.SpotLight(0xdcefff, 0, 0, 0.42, 0.65, 2); this.scene.add(l, l.target); return l; });
     this.flashes = [0, 1, 2, 3].map(() => { const l = new THREE.PointLight(0xffffff, 0, 0, 2); this.scene.add(l); return { l, power: 0, fade: 1 }; });
     this.subs = [0, 1, 2, 3].map((t) => { const s = new SubModel(this.tex, t); s.group.visible = false; this.scene.add(s.group); return s; });
+    this.old = [];      // models for sunken practice targets, made as they are needed
     this.shapes = { torpedo: torpedoGeometry(), mine: mineGeometry(), crate: crateGeometry() }; this.metal = metal(); this.props = new Map();
     this.time = 0; this.sky = 1; this.shake = 0; this.lamps = [0, 0]; this.slow = 0;
     addEventListener('resize', () => this.resize()); this.resize();
@@ -114,6 +115,15 @@ export class Ocean {
     const v = Math.abs(s.speed ?? 0), tail = [s.x - f[0] * 16, s.y - f[1] * 16, s.z - f[2] * 16];
     if (Math.random() < dt * Math.max(0, v - 5.4) * 13.5) this.effects.bubbles(...tail, 6, 3, 2.2, 0.2, -f[0] * 3, 0, -f[2] * 3);
     if ((v > 2 || s.stuck > 0) && Math.random() < dt * 14 && this.world.sample(s.x, s.y - 5, s.z) < 3) this.effects.silt(tail[0], tail[1] - 2, tail[2], 1, 4 + Math.random() * 3, 3);
+  }
+
+  /** Shows the wrecks of earlier practice targets, each with a model of its own, and hides the rest. */
+  sunken(wrecks, dt) {
+    wrecks.forEach((w, n) => {
+      if (!this.old[n]) { const m = new SubModel(this.tex, w.slot); m.hurt.value = 1; for (const l of m.lamps) l.visible = false; this.scene.add(m.group); this.old[n] = m; }
+      const m = this.old[n]; m.group.visible = this.camera.position.distanceTo(w) < 420; if (m.group.visible) m.place(w, w.sinking ? dt : 0);
+    });
+    for (let n = wrecks.length; n < this.old.length; n++) this.old[n].group.visible = false;
   }
 
   render(dt, { hurt = 0 } = {}) {

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { World } from '../shared/world.js';
 import { rng } from '../shared/noise.js';
+import { forward, WRECK_POINTS } from '../shared/sim.js';
 import { Room } from '../server/room.js';
 
 // The web server maps /shared/ to the shared folder; do the same for this import.
@@ -27,7 +28,7 @@ test('every seat can play a round, be sunk, and watch the others', async () => {
   const world = new World(0), nothing = () => {};
   for (const seats of [3, 4]) for (let me = 0; me < seats; me++) {
     const drawn = new Map(), mesh = { rotation: { set: nothing }, position: { set: nothing } };
-    const ocean = { world, time: 0, crates: [], effects: { bubbles: nothing, silt: nothing }, light: nothing, prop: () => mesh, sweepProps: nothing, camera: { position: { set: nothing }, lookAt: nothing }, sub: (slot, at) => drawn.set(slot, at) };
+    const ocean = { world, time: 0, crates: [], effects: { bubbles: nothing, silt: nothing }, light: nothing, sunken: nothing, prop: () => mesh, sweepProps: nothing, camera: { position: { set: nothing }, lookAt: nothing }, sub: (slot, at) => drawn.set(slot, at) };
     const room = new Room('ROUND', world, rng(3), false, seats); let game = null; const early = [];
     const hear = (m) => { if (!game) return early.push(m); if (m.t === 's') game.onSnapshot(m); if (m.t === 'ev' && m.e === 'sunk') game.onSunk(m); };
     for (let i = 0; i < seats; i++) room.join('P' + i, i === me ? hear : nothing);
@@ -55,4 +56,22 @@ test('a page that never gets ready gives its seat back, and the match goes on wi
     add(seats, true); assert.equal(room.phase, 'countdown');
     room.handle(late, { t: 'ready' }); room.drop(late); assert.equal(room.paused, false, 'the page that left has no more say');
   }
+});
+
+test('practice: every target sunk stays on the sea floor for the rest of the game', async () => {
+  const world = new World(0), nothing = () => {}, mesh = { rotation: { set: nothing }, position: { set: nothing } }; let lying = [];
+  const ocean = { world, time: 0, crates: [], effects: { bubbles: nothing, silt: nothing }, light: nothing, sunken: (w) => { lying = w.map((q) => [q.x, q.y, q.z, q.yaw, q.pitch]); }, prop: () => mesh, sweepProps: nothing, camera: { position: { set: nothing }, lookAt: nothing }, sub: nothing };
+  const room = new Room('SOLO', world, rng(4), true), early = []; let game = null;
+  room.join('A', (m) => { if (!game) return early.push(m); if (m.t === 's') game.onSnapshot(m); if (m.t === 'ev' && m.e === 'sunk') game.onSunk(m); if (m.t === 'ev' && m.e === 'newtarget') game.replaced(m.slot); });
+  game = new Game(ocean, { send: nothing }, early.find((m) => m.t === 'joined').slot);
+  const clock = performance.now; let now = 0; performance.now = () => now;
+  const play = async (seconds) => { for (let i = 0; i < seconds * 30; i++) { now += 1000 / 30; room.step(); game.update(1 / 30); await null; } };
+  try {
+    await play(1);
+    for (let n = 1; n <= 3; n++) { room.hurt(room.players[1], 999, room.players[0], 'enemy'); await play(9); assert.equal(room.players[1].hull, 100); assert.equal(game.wrecks[1], null); assert.equal(lying.length, n); }
+    await play(45); const settled = JSON.stringify(lying);      // the last one may still have been going down
+    for (const [x, y, z, yaw, pitch] of lying) { const f = forward(yaw, pitch), gap = Math.min(...WRECK_POINTS.map(([o, reach]) => world.sample(x + f[0] * o, y + f[1] * o, z + f[2] * o) - reach)); assert.ok(gap < 0.3 && gap > -1, `${gap} m off the bottom`); }
+    await play(90); assert.equal(JSON.stringify(lying), settled, 'still there long after');
+    game.newRound(); await play(0.1); assert.equal(lying.length, 0);
+  } finally { performance.now = clock; }
 });

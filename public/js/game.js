@@ -4,12 +4,13 @@ import { DT, MOTION as POSE, stepSub, sinkWreck, newSub, forward, wrapAngle } fr
 const DELAY = 0.13;                       // seconds of smoothing for things the server moves
 // A dying sub: seconds after the fatal hit, place along the hull in metres from the middle, and size of each blast.
 const DEATH = [[0.8, 7, 17], [1.7, -8, 20], [2.9, 1, 27], [3.3, 10, 15], [3.75, -9, 19]];
+const MOST_WRECKS = 20;                   // sunken practice targets kept on the sea floor; past this the oldest goes
 const lerp = (a, b, t) => a + (b - a) * t;
 const spin = (a, b, t) => a + wrapAngle(b - a) * t;
 
 export class Game {
   constructor(ocean, net, slot) {
-    Object.assign(this, { ocean, net, slot, world: ocean.world, order: 1, seq: 0, owed: 0, history: new Map(), snaps: [], offset: null, lamp: true, wrecks: Array(4).fill(null), keys: new Set(), foes: new Map(), watch: null, target: null });
+    Object.assign(this, { ocean, net, slot, world: ocean.world, order: 1, seq: 0, owed: 0, history: new Map(), snaps: [], offset: null, lamp: true, wrecks: Array(4).fill(null), sunken: [], keys: new Set(), foes: new Map(), watch: null, target: null });
     this.view = { yaw: null, pitch: 0, dist: 40, dragYaw: 0, dragPitch: 0, homing: false, reach: 35 };
     this.sub = newSub(this.world.spawns[slot % 2]);      // only until the first snapshot says where we really are
     this.prev = { ...this.sub }; this.shown = { ...this.sub }; this.phase = 'waiting'; this.torpedoTrail = new Map();
@@ -43,9 +44,11 @@ export class Game {
 
   onSunk(e) {
     if (this.phase === 'waiting' || (this.phase === 'practice' && e.slot === this.slot)) return;
-    this.wrecks[e.slot] = { x: e.x, y: e.y, z: e.z, v: [0, -0.8, 0], nose: Math.random() < 0.7 ? -1 : 1, yaw: e.yaw, pitch: 0, speed: 0, yr: 0, t: 0, blasts: 0, list: Math.random() < 0.5 ? -1 : 1, sinking: true };
+    this.wrecks[e.slot] = { slot: e.slot, x: e.x, y: e.y, z: e.z, v: [0, -0.8, 0], nose: Math.random() < 0.7 ? -1 : 1, yaw: e.yaw, pitch: 0, speed: 0, yr: 0, t: 0, blasts: 0, list: Math.random() < 0.5 ? -1 : 1, sinking: true };
   }
-  newRound() { this.wrecks.fill(null); this.watch = null; this.radio = null; this.order = 1; this.view.yaw = null; this.history.clear(); }
+  /** In practice a new target takes the old one's seat; the old one stays where it sank. */
+  replaced(slot) { const w = this.wrecks[slot]; if (!w) return; this.wrecks[slot] = null; this.sunken.push(w); if (this.sunken.length > MOST_WRECKS) this.sunken.shift(); }
+  newRound() { this.wrecks.fill(null); this.sunken = []; this.watch = null; this.radio = null; this.order = 1; this.view.yaw = null; this.history.clear(); }
 
   update(dt) {
     const me = this.latest, alive = (me?.hull ?? 100) > 0;
@@ -59,7 +62,7 @@ export class Game {
     for (const k of POSE) s[k] = k === 'yaw' ? spin(this.prev[k], this.sub[k], a) : lerp(this.prev[k], this.sub[k], a); s.stuck = this.sub.stuck; s.mast = me?.mast[0] ?? 0;
 
     const O = this.ocean, own = this.wrecks[this.slot];
-    for (const w of this.wrecks) if (w) this.sink(w, dt);
+    for (const w of [...this.wrecks, ...this.sunken]) if (w) this.sink(w, dt);
 
     // Everything the server moves is drawn slightly in the past, between two known states.
     const t = performance.now() / 1000 - (this.offset ?? 0) - DELAY; let i = this.snaps.length - 1; while (i > 0 && this.snaps[i].time > t) i--;
@@ -74,7 +77,8 @@ export class Game {
     const all = this.wrecks.map((w, n) => ({ n, wreck: !!w, at: w ?? (n === this.slot ? s : this.foes.get(n) ?? null) })), seen = all.filter((o) => o.at).sort((a, b) => from(a.at) - from(b.at));
     // The sub in front of the camera and the nearest other one get the two lamps.
     for (const { n, wreck, at } of all) O.sub(n, at, dt, wreck ? 0 : n === this.slot ? (this.lamp && alive ? 1 : 0) : this.ghost ? 0.8 : 0.35, wreck ? 0 : n === this.slot ? me?.hull ?? 100 : 100, at ? seen.findIndex((o) => o.n === n) : -1);
-    for (let n = seen.length; n < 2; n++) O.light(n, null, dt);
+    // Old wrecks cast a shadow only when a live sub doesn't need it.
+    const old = [...this.sunken].sort((a, b) => from(a) - from(b)); O.sunken(this.sunken, dt); for (let n = seen.length; n < 2; n++) O.light(n, old[n - seen.length] ?? null, dt);
 
     this.torpedoes = [];
     for (const q of B.tp) {
@@ -116,9 +120,10 @@ export class Game {
       const [, o, size] = DEATH[w.blasts], [x, y, z] = along(o); this.onBoom?.({ x, y, z, s: size, glow: 0.22 });   // dimmer than a warhead, or they hide the sub
       fx.bubbles(x, y, z, 60, 5, 9, 3);
     }
-    // Air pours out along the hull, hardest just after the last blast, and never quite stops.
+    // Air pours out along the hull, hardest just after the last blast, down to a trickle that never quite stops.
     const rush = w.t < DEATH[2][0] ? 0.6 : Math.exp(-(w.t - DEATH[2][0]) / 3.5);
-    for (let n = dt * (5 + 55 * rush); n > 0; n--) if (Math.random() < n) { const [x, y, z] = along((Math.random() - 0.5) * 24); fx.bubbles(x, y + 1, z, 10, 3, 4, 0.9); if (Math.random() < 0.35 * rush) fx.bubbles(x, y + 2, z, 2, 2, 3, 3.4); }
+    if (!w.sinking && Math.hypot(w.x - this.eye.x, w.y - this.eye.y, w.z - this.eye.z) > 260) return;      // too far off to see
+    for (let n = dt * (5 * Math.max(0.2, Math.exp(-w.t / 60)) + 55 * rush); n > 0; n--) if (Math.random() < n) { const [x, y, z] = along((Math.random() - 0.5) * 24); fx.bubbles(x, y + 1, z, 10, 3, 4, 0.9); if (Math.random() < 0.35 * rush) fx.bubbles(x, y + 2, z, 2, 2, 3, 3.4); }
     if (!w.sinking) return;
     const first = !w.touched, hit = sinkWreck(w, this.world, dt); w.yr += (w.list * 1.1 - w.yr) * dt * 0.3;   // the model leans with its turn rate, so this rolls her over
     if (first && w.touched) this.onSettle?.(w);

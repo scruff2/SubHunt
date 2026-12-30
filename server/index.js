@@ -23,11 +23,19 @@ const MOUNTS = [
   ['/', 'public'],
 ];
 
+/** Changes whenever the page's own code does, so a page left open since before an update can be told apart. */
+function codeVersion() {
+  const hash = crypto.createHash('sha1'), add = (dir) => { for (const f of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) { const p = path.join(dir, f.name); if (f.isDirectory()) add(p); else hash.update(f.name).update(fs.readFileSync(p)); } };
+  add(path.join(ROOT, 'public/js')); add(path.join(ROOT, 'shared')); hash.update(fs.readFileSync(path.join(ROOT, 'public/index.html')));
+  return hash.digest('hex').slice(0, 12);
+}
+
 export function startServer({ port = 8090, host = '0.0.0.0', base = '/subhunt', maxRooms = 60 } = {}) {
   base = base.replace(/\/+$/, '');
   const worlds = MAPS.map((_, i) => new World(i));
   for (const w of worlds) { w.places(3); w.places(4); }      // worked out now, so no match has to wait for it
   const rooms = new Map();
+  const version = codeVersion();
   const cache = new Map(), perIp = new Map(), wrong = new Map();
 
   // The proxy may pass /subhunt through or strip it; accept both.
@@ -40,7 +48,8 @@ export function startServer({ port = 8090, host = '0.0.0.0', base = '/subhunt', 
     const stat = fs.statSync(file);
     let hit = cache.get(file);
     if (!hit || hit.mtime !== stat.mtimeMs) {
-      const body = fs.readFileSync(file), ext = path.extname(file);
+      const ext = path.extname(file); let body = fs.readFileSync(file);
+      if (ext === '.html') body = Buffer.from(body.toString().replace('%VERSION%', version));
       hit = { mtime: stat.mtimeMs, body, type: TYPES[ext], etag: `"${crypto.createHash('sha1').update(body).digest('hex').slice(0, 16)}"`, gz: /html|js|css|svg/.test(ext) ? zlib.gzipSync(body) : null };
       cache.set(file, hit);
     }
@@ -113,6 +122,8 @@ export function startServer({ port = 8090, host = '0.0.0.0', base = '/subhunt', 
         if (m.t === 'leave') { room.leave(me); room = me = null; } else room.handle(me, m);
         return;
       }
+      // An outdated page can't be trusted to play, so it is turned away before it takes a seat.
+      if ((m.t === 'create' || m.t === 'join') && m.v !== version) return fail('SubHunt has been updated. Reload this page, then try again.', 'old');
       if (m.t === 'create') {
         if (rooms.size >= maxRooms) return fail('The server is full. Try again in a few minutes.');
         const code = newCode(), password = typeof m.password === 'string' ? m.password.trim() : '';
@@ -120,7 +131,7 @@ export function startServer({ port = 8090, host = '0.0.0.0', base = '/subhunt', 
         room = new Room(code, worlds[Number.isInteger(m.map) && worlds[m.map] ? m.map : 0], Math.random, m.practice === true, m.practice !== true && [3, 4].includes(m.players) ? m.players : 2);
         room.number = newNumber(); room.password = (!room.practice && password) || null;
         rooms.set(code, room);
-        me = room.join(cleanName(m.name, 'Captain 1'), send);
+        me = room.join(cleanName(m.name, 'Captain 1'), send, false);
       } else if (m.t === 'join' || m.t === 'resume') {
         // Joined by the code in a link, or by the number in the lobby and the password if there is one.
         const byNumber = m.t === 'join' && m.code === undefined, tries = wrong.get(ip) ?? 0;
@@ -129,7 +140,7 @@ export function startServer({ port = 8090, host = '0.0.0.0', base = '/subhunt', 
         if (!found) { if (m.t === 'join' && !byNumber) wrong.set(ip, tries + 1); return fail(m.t === 'join' ? 'That game has ended.' : 'gone'); }
         if (byNumber && !found.listing()?.open) return fail('That game has just filled up or started.');
         if (byNumber && !found.opensWith(m.password)) { if (m.password) wrong.set(ip, tries + 1); return fail(m.password ? 'That password is wrong. Check it and try again.' : 'That game needs a password.', 'password'); }
-        const seat = m.t === 'join' ? found.join(cleanName(m.name, `Captain ${found.players.indexOf(null) + 1}`), send) : found.resume(String(m.token), send);
+        const seat = m.t === 'join' ? found.join(cleanName(m.name, `Captain ${found.players.indexOf(null) + 1}`), send, false) : found.resume(String(m.token), send);
         if (!seat) return fail(m.t === 'join' ? found.here.length < found.seats ? 'That game has already started.' : 'That game is full.' : 'gone');
         room = found; me = seat; seat.socket = ws;
       }
@@ -156,7 +167,7 @@ export function startServer({ port = 8090, host = '0.0.0.0', base = '/subhunt', 
   const forgive = setInterval(() => wrong.clear(), 600000);
 
   const ready = new Promise((ok, no) => { server.once('error', no); server.listen(port, host, () => ok(server.address().port)); });
-  return { ready, rooms, close() { clearInterval(loop); clearInterval(sweep); clearInterval(forgive); for (const c of wss.clients) c.terminate(); return new Promise((r) => server.close(r)); } };
+  return { ready, rooms, version, close() { clearInterval(loop); clearInterval(sweep); clearInterval(forgive); for (const c of wss.clients) c.terminate(); return new Promise((r) => server.close(r)); } };
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {

@@ -43,3 +43,16 @@ test('every seat can play a round, be sunk, and watch the others', async () => {
     } finally { performance.now = clock; }
   }
 });
+
+test('a page that never gets ready gives its seat back, and the match goes on without it', () => {
+  for (const seats of [2, 3]) {
+    const room = new Room('LATE', new World(0), rng(3), false, seats), log = Array.from({ length: seats + 1 }, () => []), add = (i, ready) => room.join('P' + i, (m) => log[i].push(m), ready);
+    for (let i = 0; i < seats - 1; i++) add(i, true);
+    const late = add(seats - 1, false); for (let i = 0; i < 30 * 59; i++) room.step();
+    assert.equal(room.phase, 'waiting'); assert.equal(room.listing().open, false);
+    for (let i = 0; i < 60; i++) room.step();
+    assert.ok(log[seats - 1].some((m) => m.t === 'err')); assert.equal(room.listing().open, true);
+    add(seats, true); assert.equal(room.phase, 'countdown');
+    room.handle(late, { t: 'ready' }); room.drop(late); assert.equal(room.paused, false, 'the page that left has no more say');
+  }
+});

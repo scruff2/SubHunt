@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { THERMOCLINE, CRUSH } from '../shared/world.js';
 import { DT, RULES, MOTION, MAX_SPEED, HALF_LENGTH as L, mastBlock, newSub, stepSub, forward, engineNoise, wrapAngle } from '../shared/sim.js';
 
+const READY = 60;                 // seconds a player's page has to get the sea ready before the seat is given up
 const GRACE = 45;                 // seconds a dropped player has to come back
 // 28 m/s is about 54 knots, as real ones run; a sub at flank does 30.
 const TORPEDO = { speed: 28, life: 40, turn: 0.34, arm: 0.55, fuze: 6.5, blast: 27, damage: 38 };
@@ -63,21 +64,24 @@ export class Room {
 
   // ---- people ----------------------------------------------------------------
 
-  join(name, send) {
+  /** `ready` is false for someone whose page still has to load the sea; the match waits for them. */
+  join(name, send, ready = true) {
     const slot = this.players.indexOf(null);
     if (slot < 0 || (this.seats > 2 && this.phase !== 'waiting')) return null;
     const p = {
-      slot, name, send, token: crypto.randomBytes(12).toString('hex'), connected: true, away: 0, wins: 0, rematch: false,
+      slot, name, send, token: crypto.randomBytes(12).toString('hex'), connected: true, away: 0, ready, wait: 0, wins: 0, rematch: false,
       stats: { fired: 0, hits: 0, damage: 0 }, contactId: this.contactName(),
     };
     this.players[slot] = p;
     this.outfit(p);
     send({ t: 'joined', code: this.code, token: p.token, slot, map: this.world.index, password: this.password });
     if (this.practice) { this.addTarget(p); this.setPhase('practice', 0); }
-    else if (this.here.length === this.seats) this.startMatch();
-    else this.announce();
+    else this.tryStart();
     return p;
   }
+
+  /** Starts once every seat is taken and every page is ready to play. */
+  tryStart() { if (this.here.length === this.seats && !this.fighting && this.here.every((p) => p.ready)) this.startMatch(); else this.announce(); }
 
   addTarget(p) {
     const q = { slot: 1 - p.slot, name: 'Target', send() {}, token: null, bot: true, connected: true, away: 0, wins: 0, rematch: false, stats: { fired: 0, hits: 0, damage: 0 }, contactId: this.contactName() };
@@ -106,6 +110,7 @@ export class Room {
   }
 
   drop(p) {
+    if (this.players[p.slot] !== p) return;
     p.connected = false; p.away = 0;
     // The seat is kept for a while, so reloading the page is harmless.
     if (this.fighting && this.duel) this.paused = true;
@@ -191,7 +196,7 @@ export class Room {
   }
 
   announce() {
-    const seat = (p) => p && { name: p.name, wins: p.wins, connected: p.connected, rematch: p.rematch, stats: p.stats, afloat: p.hull > 0 };
+    const seat = (p) => p && { name: p.name, wins: p.wins, connected: p.connected, ready: p.ready, rematch: p.rematch, stats: p.stats, afloat: p.hull > 0 };
     for (const p of this.players) this.tell(p, {
       t: 'room', phase: this.phase, timer: r2(this.timer), round: this.round, paused: this.paused, seats: this.seats, host: this.host?.slot ?? null, players: this.players.map(seat),
       last: this.phase === 'roundEnd' ? this.lastRound : null, result: this.phase === 'matchEnd' ? this.result : null,
@@ -204,7 +209,11 @@ export class Room {
   // ---- player actions ----------------------------------------------------------
 
   handle(p, m) {
+    if (this.players[p.slot] !== p) return;
     switch (m.t) {
+      case 'ready':    // the page has loaded the sea and can play
+        if (!p.ready) { p.ready = true; if (!this.practice) this.tryStart(); }
+        break;
       case 'in': {
         const pick = (v, lo, hi) => (Number.isFinite(v) ? clamp(Math.round(v), lo, hi) : 0);
         p.input = { o: pick(m.o, 0, 5), r: pick(m.r, -1, 1), v: pick(m.v, -1, 1) };
@@ -215,7 +224,7 @@ export class Room {
         if (p.hull > 0 && ['play', 'waiting', 'practice'].includes(this.phase)) this[m.t](p);
         break;
       case 'start':    // the host needn't wait for every seat to fill
-        if (this.phase === 'waiting' && this.here.length > 1 && this.host === p) this.startMatch();
+        if (this.phase === 'waiting' && this.here.length > 1 && this.host === p && this.here.every((q) => q.ready)) this.startMatch();
         break;
       case 'rematch':
         if (this.phase !== 'matchEnd' || this.here.length < 2) break;
@@ -312,6 +321,7 @@ export class Room {
   step(dt = DT) {
     this.tick++; this.time += dt;
     for (const p of this.players) if (p && !p.connected && (p.away += dt) > GRACE) { this.leave(p); break; }
+    for (const p of this.players) if (p?.connected && !p.ready && (p.wait += dt) > READY) { this.tell(p, { t: 'err', msg: "This page took too long to get the sea ready. Reload it and join again." }); this.leave(p); break; }
     if (this.paused) {
       if (this.tick % 15 === 0) this.snapshots();
       return;

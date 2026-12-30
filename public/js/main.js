@@ -9,6 +9,7 @@ import { Sound } from './audio.js';
 const $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)];
 const store = { get: (k, d) => localStorage.getItem('subhunt-' + k) ?? d, set: (k, v) => localStorage.setItem('subhunt-' + k, v) };
 const sound = new Sound(), hud = new Hud(), LEVELS = ['high', 'medium', 'low'];
+const VERSION = $('meta[name=version]').content, AGAIN = 'subhunt-again';
 let ocean, game = null, room = null, map = 0, online = true, creak = 20, beep = 0, contacts = new Set(), hurt = 0, tubes = 2, seats = 2;
 
 // ---- start-up --------------------------------------------------------------------
@@ -28,25 +29,36 @@ setQuality(LEVELS.includes(store.get('quality')) ? store.get('quality') : guessQ
 $('#name').value = store.get('name', '');
 $('#maps').replaceChildren(...MAPS.map((m, i) => { const b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'radio'); b.append(m.name, Object.assign(document.createElement('small'), { textContent: m.blurb })); b.onclick = () => pickMap(i); return b; }));
 let sceneLoad = Promise.resolve();
-const loadScene = (i) => (sceneLoad = sceneLoad.then(async () => { if (ocean.world?.index === i) return; loading('Sounding the sea floor'); await new Promise((r) => setTimeout(r, 20)); await ocean.load(i, (p) => loading('Sounding the sea floor', p)); loading(null); }));
-function pickMap(i) { map = i; [...$('#maps').children].forEach((b, n) => b.setAttribute('aria-checked', n === i)); if (!game) loadScene(i); }
+const loadScene = (i) => (sceneLoad = sceneLoad.catch(() => {}).then(async () => { if (ocean.world?.index === i) return; loading('Sounding the sea floor'); await new Promise((r) => setTimeout(r, 20)); await ocean.load(i, (p) => loading('Sounding the sea floor', p)); loading(null); }));
+function pickMap(i) { map = i; [...$('#maps').children].forEach((b, n) => b.setAttribute('aria-checked', n === i)); if (!game && !net.wanted) loadScene(i); }
 
 // ---- server messages ----------------------------------------------------------------
 const net = new Net({
   link(up) { online = up; if (game) hud.hold('link', up ? null : 'Connection lost. Reconnecting…'); },
   err({ msg, why }) {
+    // The game was updated while this page was open: fetch the new page and carry on with what was asked.
+    if (why === 'old' && !renewed) { sessionStorage.setItem(AGAIN, JSON.stringify(asked)); return location.reload(); }
     if (why === 'password' && asking) return askPassword(asking, msg);
     const was = !!game; toMenu(); $('#menuError').textContent = msg === 'gone' ? 'That game has ended.' : msg; if (was || msg === 'gone' || !$('#inviteBox').hidden) history.replaceState(null, '', location.pathname); $('#create').disabled = $('#solo').disabled = false; invite(null);
   },
   async joined(m) {
-    asking = null; $('#ask').close(); await loadScene(m.map); if (game?.net === net && game.slot === m.slot && game.world === ocean.world) return;
-    game = new Game(ocean, net, m.slot); game.onBoom = (b) => onEvent({ e: 'boom', ...b }); game.onSettle = (w) => sound.settle(Math.hypot(w.x - game.eye.x, w.y - game.eye.y, w.z - game.eye.z), w === game.wrecks[game.slot] ? 0 : game.side(w.x, w.z)); contacts.clear(); document.body.className = 'playing'; $('#hud').hidden = false; $('#menuError').textContent = ''; $('#create').disabled = $('#solo').disabled = false;
-    $('#howJoin').replaceChildren(document.createElement('span'), ...(m.password ? [' The password is ', Object.assign(document.createElement('strong'), { textContent: m.password }), '; the link works without it.'] : [])); history.replaceState(null, '', `?room=${m.code}`); hud.timed = []; hud.held.clear(); if (room) onRoom(room); document.activeElement?.blur();
+    asking = null; $('#ask').close();
+    try { await loadScene(m.map); if (net.wanted) board(m); } catch (e) {      // give the seat back, so the others aren't left waiting for us
+      console.error(e); loading(null); net.leave(); toMenu(); $('#menuError').textContent = "This page couldn't get your submarine ready. Reload it and join again."; $('#create').disabled = $('#solo').disabled = false; return;
+    }
+    net.send({ t: 'ready' });
   },
   room: onRoom,
   s(m) { game?.onSnapshot(m); },
   ev(m) { if (game) onEvent(m); },
 });
+
+/** Puts us in our submarine, once the sea is ready. */
+function board(m) {
+  if (game?.net === net && game.slot === m.slot && game.world === ocean.world) return;
+  game = new Game(ocean, net, m.slot); game.onBoom = (b) => onEvent({ e: 'boom', ...b }); game.onSettle = (w) => sound.settle(Math.hypot(w.x - game.eye.x, w.y - game.eye.y, w.z - game.eye.z), w === game.wrecks[game.slot] ? 0 : game.side(w.x, w.z)); contacts.clear(); document.body.className = 'playing'; $('#hud').hidden = false; $('#menuError').textContent = ''; $('#create').disabled = $('#solo').disabled = false;
+  $('#howJoin').replaceChildren(document.createElement('span'), ...(m.password ? [' The password is ', Object.assign(document.createElement('strong'), { textContent: m.password }), '; the link works without it.'] : [])); history.replaceState(null, '', `?room=${m.code}`); hud.timed = []; hud.held.clear(); if (room) onRoom(room); document.activeElement?.blur();
+}
 
 function onRoom(m) {
   const before = room; room = m; if (!game) return; const me = game.slot, others = m.players.filter((p, i) => p && i !== me), [foe] = others, crowd = m.seats > 2, names = (list) => new Intl.ListFormat('en').format(list.map((p) => p.name));
@@ -70,10 +82,11 @@ function onRoom(m) {
 /** Who is aboard while a game fills up, and what happens next. */
 function showLobby(m, me) {
   const here = m.players.filter(Boolean), host = m.players[m.host], crowd = m.seats > 2;
-  $('#lobby h2').textContent = crowd ? `${here.length} of ${m.seats} captains aboard` : 'Waiting for your opponent';
-  $('#aboard').replaceChildren(...(crowd ? m.players.flatMap((p, i) => (p ? [Object.assign(document.createElement('li'), { className: 't' + i, textContent: p.name + (i === me ? ' (you)' : p.connected ? '' : ' (reconnecting)') })] : [])) : []));
+  const late = here.find((p) => !p.ready);
+  $('#lobby h2').textContent = !crowd && here.length > 1 && late ? `${late.name} is coming aboard` : crowd ? `${here.length} of ${m.seats} captains aboard` : 'Waiting for your opponent';
+  $('#aboard').replaceChildren(...(crowd ? m.players.flatMap((p, i) => (p ? [Object.assign(document.createElement('li'), { className: 't' + i, textContent: p.name + (i === me ? ' (you)' : !p.connected ? ' (reconnecting)' : p.ready ? '' : ' (getting ready)') })] : [])) : []));
   $('#howJoin span').textContent = `Send ${crowd ? 'the others' : 'them'} the link, or tell them to pick your game in the lobby.`;
-  const mine = m.host === me; $('#startNow').hidden = !crowd || !mine || here.length < 2; $('#startNow').textContent = `Start with ${here.length}`;
+  const mine = m.host === me; $('#startNow').hidden = !crowd || !mine || here.length < 2; $('#startNow').disabled = !!late; $('#startNow').textContent = late ? `Waiting for ${late.name}` : `Start with ${here.length}`;
   $('#lobby .quiet').firstChild.textContent = crowd && !mine && host ? `${host.name} can start before everyone is here. Meanwhile, try the controls: ` : `The sea is yours until ${crowd ? 'the battle starts' : 'they arrive'}. Try the controls: `;
 }
 const digits = (yaw) => String(Math.round(deg(yaw)) % 360).padStart(3, '0'), bearing = (yaw) => digits(yaw) + '°';
@@ -130,13 +143,15 @@ function toMenu() {
 
 // ---- menus ---------------------------------------------------------------------------
 const myName = () => { store.set('name', $('#name').value.trim()); return $('#name').value.trim(); };
-const start = (practice) => { sound.start(); $('#menuError').textContent = ''; $('#create').disabled = $('#solo').disabled = true; net.seat = null; net.open({ t: 'create', name: myName(), map, practice, ...(practice ? {} : { players: seats, password: $('#newPassword').value.trim() }) }); };
+let asked = null, renewed = false;
+const request = (first) => { asked = first; net.seat = null; net.open({ ...first, v: VERSION }); };
+const start = (practice) => { sound.start(); $('#menuError').textContent = ''; $('#create').disabled = $('#solo').disabled = true; request({ t: 'create', name: myName(), map, practice, ...(practice ? {} : { players: seats, password: $('#newPassword').value.trim() }) }); };
 function pickSeats(n) { seats = n; store.set('players', n); [...$('#seats').children].forEach((b) => { const on = +b.textContent === n; b.setAttribute('aria-checked', on); }); }
 [...$('#seats').children].forEach((b) => (b.onclick = () => pickSeats(+b.textContent))); pickSeats([2, 3, 4].includes(+store.get('players', 2)) ? +store.get('players', 2) : 2);
 $('#startNow').onclick = (e) => { net.send({ t: 'start' }); e.target.blur(); };
 $('#create').onclick = () => { if (!/^([\p{L}\p{N}]{4,10})?$/u.test($('#newPassword').value.trim())) { $('#menuError').textContent = 'The password must be 4 to 10 letters or digits.'; return $('#newPassword').focus(); } start(false); };
 $('#newPassword').onkeydown = (e) => { if (e.key === 'Enter') $('#create').click(); }; $('#solo').onclick = () => start(true);
-const join = (how) => { sound.start(); $('#menuError').textContent = ''; net.seat = null; net.open({ t: 'join', name: myName(), ...how }); };
+const join = (how) => { sound.start(); $('#menuError').textContent = ''; request({ t: 'join', name: myName(), ...how }); };
 
 // The list of games keeps itself up to date while the menu is on screen.
 let asking = null, listed = '';
@@ -215,5 +230,8 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 const invited = new URLSearchParams(location.search).get('room')?.toUpperCase();
-pickMap(0); invite(invited); if (invited && net.seat?.code === invited) net.open({ t: 'resume', ...net.seat });
+pickMap(0); invite(invited);
+const again = sessionStorage.getItem(AGAIN); sessionStorage.removeItem(AGAIN);
+if (again) { renewed = true; request(JSON.parse(again)); }
+else if (invited && net.seat?.code === invited) net.open({ t: 'resume', ...net.seat });
 if (location.hostname === 'localhost') window.subhunt = { get game() { return game; }, ocean, hud, net };

@@ -5,6 +5,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { rng, noise3 } from '../../shared/noise.js';
 import { underwater } from './water.js';
 import { HALF } from '../../shared/world.js';
+import { SHIPS, skinAt, deckAt } from '../../shared/ships.js';
+import { decay } from './ships.js';
 
 const flat = (g) => { const o = g.index ? g.toNonIndexed() : g; for (const k of Object.keys(o.attributes)) if (!['position', 'normal', 'uv'].includes(k)) o.deleteAttribute(k); return o; };
 
@@ -187,7 +189,7 @@ export class Life {
         const s = { stag: 1.1 + rand() * 1.7, plate: 0.8 + rand() * 1.3, brain: 0.5 + rand() ** 2 * 2.1, tube: 0.9 + rand() * 1.3, fan: 0.8 + rand() * 1.4, grass: 0.9 + rand() * 0.9 }[k];
         put(k, x, y - 0.35 * (k === 'brain' ? s * 0.5 : 0.4), z, s, n, k === 'fan' || k === 'grass' ? 0.2 : 0.75);
       } else if (sand > 0.5) { if (roll < 0.05 && patch(x, z) > 0.55) put('grass', x, y - 0.2, z, 1 + rand(), n, 0.2); }
-      else if (y > -62 && y < -13 && n[1] > 0.72 && patch(x + 300, z) > 0.64 && roll < 0.9) {      // too dark for kelp any deeper
+      else if (y > -62 && y < -13 && n[1] > 0.72 && !world.ships?.some((s) => Math.hypot(s.x - x, s.z - z) < SHIPS[s.kind].room + 8) && patch(x + 300, z) > 0.64 && roll < 0.9) {      // too dark for kelp any deeper
         const s = 0.8 + rand() * 0.35, fits = KELP.filter((h) => h * s * 1.15 < -y - 1.5).length; put('kelp' + Math.max(0, fits - 1 - (rand() < 0.35 ? 1 : 0)), x, y - 0.2, z, s, n, 0.05);
       }
       else if (roll < 0.06) { const s = 0.7 + rand() ** 3 * 4.6; put('rock', x, y - s * 0.25, z, s, n, 0.5); }
@@ -202,6 +204,16 @@ export class Life {
     for (const [h, a, b, turn] of [[world.temple, 28, 48, 0], [world.pyramid, 11, 60, 0.35]]) if (h) for (let i = 0; i < 90; i++) {
       const u = (i % 2 ? 1 : -1) * (a - rand() * 3), v = (rand() * 2 - 1) * b, x = h.x + u * Math.cos(turn) + v * Math.sin(turn), z = h.z - u * Math.sin(turn) + v * Math.cos(turn), y = world.floorBelow(x, h.y + 1, z);
       for (let c = 0; c < 3; c++) put('glow', x + rand() - 0.5, y + 0.2, z + rand() - 0.5, 0.35 + rand() * 0.6, [0, 1, 0], 1);
+    }
+    // Wrecks are reefs in the making: sea fans, sponges and coral on deck, along the rail and down the sides.
+    for (const s of world.ships ?? []) for (const p of s.parts) {
+      const ship = SHIPS[s.kind], { from, to } = ship.parts[p.part], [ax, ay, az] = p.axes, count = Math.round((to - from) * ship.long * (p.origin[1] > -90 ? 3.4 : 1.7));
+      for (let i = 0; i < count; i++) {
+        const u = from + 0.02 + (to - from - 0.04) * rand(), side = rand() < 0.5 ? 1 : -1, on = rand(), roll = rand(), v = on < 0.45 ? 0 : on < 0.6 ? 1 : 0.35 + 0.6 * rand(), [w, h, l] = skinAt(ship, u, v || 0.9);
+        const q = v ? [side * (w - 0.05), h, l] : [side * w * rand() * 0.95, deckAt(ship, u) + 0.05, l]; if (w < 0.4 || decay(s.kind, ...q) > 0.3) continue;
+        const [x, y, z] = [0, 1, 2].map((d) => p.origin[d] + ax[d] * q[0] + ay[d] * q[1] + az[d] * q[2]), out = v && v < 1 ? ax.map((d) => d * side) : ay; if (y > -9 || world.ground(x, y, z) < 0.6 || (!v && world.sample(x + ay[0] * 2, y + ay[1] * 2, z + ay[2] * 2) < 0.9)) continue;
+        const k = roll < 0.34 ? 'fan' : roll < 0.52 ? 'tube' : roll < 0.7 ? 'stag' : roll < 0.86 ? 'brain' : 'grass'; put(k, x, y, z, { fan: 0.55, tube: 0.5, stag: 0.6, brain: 0.3, grass: 0.6 }[k] * (0.7 + rand() * 0.9), out, 0.9);
+      }
     }
     // Glowing polyps light the way through caves.
     for (const t of [...world.tunnels, ...world.chambers.map((c) => ({ pts: [[c.x - 9, c.y, c.z], [c.x + 9, c.y, c.z]], r: c.r, dense: 45 }))]) for (let s = 1; s < t.pts.length; s++) {
@@ -221,6 +233,7 @@ export class Life {
     }
     // Fish schools circle above the coral heads.
     const homes = world.coralHeads.filter((_, i) => i % 3 === 0).map((h) => ({ x: h.x, y: Math.min(-9, h.y + h.tall + 5), z: h.z }));
+    for (const s of world.ships ?? []) for (const p of s.parts) for (let i = 0; i < 2; i++) homes.push({ x: p.origin[0] + (rand() - 0.5) * 14, y: Math.min(-9, p.origin[1] + 14 + i * 7), z: p.origin[2] + (rand() - 0.5) * 14 });
     for (const h of homes) {
       const count = 50 + Math.floor(rand() * 90), a = new Float32Array(count * 4), R = 9 + rand() * 9;
       for (let i = 0; i < count; i++) a.set([R * (0.7 + 0.5 * rand()), rand() * 2.4 + (rand() < 0.2 ? 3 : 0), 0.12 + rand() * 0.02, (rand() - 0.5) * 7], i * 4);

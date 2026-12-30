@@ -1,6 +1,7 @@
 // Instruments: compass, sonar scope, gauges, alerts and the chart.
 import { ORDERS, RULES, settledYaw, stoppingDistance, forward, mastBlock } from '../shared/sim.js';
 import { HALF, CRUSH } from '../shared/world.js';
+import { SHIPS } from '../shared/ships.js';
 
 const $ = (s) => document.querySelector(s);
 const FACE = 'Bahnschrift, "DIN Alternate", "Roboto Condensed", sans-serif';
@@ -138,7 +139,8 @@ export class Hud {
         for (let k = 0; k < 3; k++) img.data[o + k] = ((a[k + 1] + (b[k + 1] - a[k + 1]) * t) * (1 - sand * 0.5) + [236, 205, 128][k] * sand * 0.5) * light * line; img.data[o + 3] = 255;
       }
       c.putImageData(img, 0, 0); const P = (x, z) => [((HALF - x) / (2 * HALF)) * S, ((HALF - z) / (2 * HALF)) * S];
-      if (w.solids) { c.fillStyle = '#f3ecd9'; c.strokeStyle = 'rgba(4,20,28,.75)'; c.lineWidth = 1; for (const s of [...w.solids].sort((a, b) => a.y - b.y)) { c.beginPath(); if (s.hx === undefined && s.k !== 'log') c.arc(...P(s.x, s.z), Math.max(1.6, (s.r / (2 * HALF)) * S), 0, 7); else { const a = s.hx ?? s.r, b = s.hz; for (const [u, v] of [[-a, -b], [a, -b], [a, b], [-a, b]]) c.lineTo(...P(s.x + u * s.c + v * s.s, s.z - u * s.s + v * s.c)); c.closePath(); } c.fill(); c.stroke(); } } c.strokeStyle = '#ffe9b8'; c.lineWidth = 4; c.setLineDash([11, 8]); for (const t of w.tunnels) { c.beginPath(); t.pts.forEach((p, i) => c[i ? 'lineTo' : 'moveTo'](...P(p[0], p[2]))); c.stroke(); }
+      for (const s of w.ships ?? []) { c.save(); c.translate(...P(s.x, s.z)); c.rotate(-s.yaw); const l = (SHIPS[s.kind].long / 2 / HALF) * S * 0.62, b = Math.max(4, l * 0.26); c.beginPath(); c.moveTo(0, -l); c.quadraticCurveTo(b, -l * 0.45, b, 0); c.lineTo(b * 0.75, l); c.lineTo(-b * 0.75, l); c.lineTo(-b, 0); c.quadraticCurveTo(-b, -l * 0.45, 0, -l); c.closePath(); c.fillStyle = '#c9743d'; c.strokeStyle = '#1c0f08'; c.lineWidth = 2; c.fill(); c.stroke(); c.restore(); }
+      if (w.solids) { c.fillStyle = '#f3ecd9'; c.strokeStyle = 'rgba(4,20,28,.75)'; c.lineWidth = 1; for (const s of w.solids.filter((s) => !s.ship).sort((a, b) => a.y - b.y)) { c.beginPath(); if (s.hx === undefined && s.k !== 'log') c.arc(...P(s.x, s.z), Math.max(1.6, (s.r / (2 * HALF)) * S), 0, 7); else { const a = s.hx ?? s.r, b = s.hz; for (const [u, v] of [[-a, -b], [a, -b], [a, b], [-a, b]]) c.lineTo(...P(s.x + u * s.c + v * s.s, s.z - u * s.s + v * s.c)); c.closePath(); } c.fill(); c.stroke(); } } c.strokeStyle = '#ffe9b8'; c.lineWidth = 4; c.setLineDash([11, 8]); for (const t of w.tunnels) { c.beginPath(); t.pts.forEach((p, i) => c[i ? 'lineTo' : 'moveTo'](...P(p[0], p[2]))); c.stroke(); }
     }
     g.drawImage(this.sheet, 0, 0); const P = (x, z) => [((HALF - x) / (2 * HALF)) * S, ((HALF - z) / (2 * HALF)) * S], m = game.latest; g.lineWidth = 3; g.strokeStyle = '#04141c';
     const disc = (x, z, r, c) => { g.beginPath(); g.arc(...P(x, z), r, 0, 7); g.fillStyle = c; g.fill(); g.stroke(); }; w.crates.forEach((c, i) => m.cr[i] && disc(c.x, c.z, 9, '#6df0ae')); for (const c of m.c) if (c.x !== undefined) disc(c.x, c.z, 12, '#ff5a3c');

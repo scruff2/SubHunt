@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { World, HALF } from '../shared/world.js';
 import { MAPS } from '../shared/maps.js';
 import { solidDistance } from '../shared/ruins.js';
+import { SHIPS, skinAt } from '../shared/ships.js';
 import { engineNoise, MAX_SPEED } from '../shared/sim.js';
 import fs from 'node:fs';
 import { newSub, stepSub, sinkWreck, WRECK_POINTS, forward, DT, HULL_RADIUS } from '../shared/sim.js';
@@ -113,7 +114,7 @@ test('a sinking wreck never passes through rock or sand, and comes to rest', () 
   assert.ok(worst > -0.5, `sank ${-worst} m into the ground`); assert.ok(slow <= drops * 0.03, `${slow} of ${drops} never settled`); assert.ok(tilt > 0.2, 'tips to match slopes');
 });
 
-const city = worlds.find((w) => w.solids);
+const city = worlds.find((w) => w.temple);
 
 test('Atlantis: a submarine sails through the temple and the pyramid without touching', () => {
   for (const [at, yaw, half] of [[{ ...city.temple, y: city.temple.y + 13 }, 0, 95], [city.pyramid, 0.35, 110]]) {
@@ -143,4 +144,35 @@ test('Atlantis: no wall is ever nearer than the distance given, so nothing slips
     const wall = city.solids.find((s) => Math.hypot(s.x - q[0], s.z - q[2]) < 100 && solidDistance(s, ...q) < -0.01); assert.equal(wall, undefined, `${wall?.look} near ${p.map(Math.round)}`);
   }
   assert.ok(tried > 20000);
+});
+
+test('every map has two old shipwrecks, clear of starts, supplies and caves', () => {
+  for (const w of worlds) {
+    assert.deepEqual(w.ships.map((s) => s.kind).sort(), ['freighter', 'sailer'], w.map.name);
+    const parts = w.solids.filter((s) => s.ship), near = (p) => Math.min(...parts.map((s) => solidDistance(s, p.x, p.y, p.z)));
+    for (const c of w.crates) assert.ok(near(c) > 12, `${w.map.name}: supplies ${near(c)} m from a wreck`);
+    for (const n of [2, 3, 4]) for (const p of w.places(n)) assert.ok(near(p) > 60, `${w.map.name}: start ${near(p)} m from a wreck`);
+    for (const t of w.tunnels) for (const [x, y, z] of t.pts) assert.ok(near({ x, y, z }) > 12, `${w.map.name}: cave mouth blocked`);
+    for (const s of w.ships) for (const p of s.parts) {
+      const mid = SHIPS[s.kind], u = (mid.parts[p.part].from + mid.parts[p.part].to) / 2, [, , z] = skinAt(mid, u, 0.5), at = (y) => [0, 1, 2].map((d) => p.origin[d] + p.axes[1][d] * y + p.axes[2][d] * z);
+      assert.ok(w.ground(...at(0)) < 0.5, 'she rests on the bottom'); assert.ok(w.ground(...at(mid.top(u))) > 4, 'and is not buried');
+    }
+  }
+});
+
+test('the freighter lies in two halves with room to sail between; her hull stops a submarine', () => {
+  for (const w of worlds) {
+    const s = w.ships.find((q) => q.kind === 'freighter'), across = s.yaw + Math.PI / 2, floor = w.topAt(s.x, s.z), F = [Math.sin(across), Math.cos(across)];
+    const go = (along, order, back, high) => { const b = newSub({ x: s.x + Math.sin(s.yaw) * along - F[0] * back, y: floor + high, z: s.z + Math.cos(s.yaw) * along - F[1] * back, yaw: across }); let hit = 0; for (let t = 0; t < 30 / DT; t++) { hit = Math.max(hit, stepSub(b, { o: order, r: 0, v: 0 }, w)); assert.ok(w.sample(b.x, b.y, b.z) > 0); if ((b.x - s.x) * F[0] + (b.z - s.z) * F[1] > 30) return [hit, true]; } return [hit, false]; };
+    assert.deepEqual(go(0, 4, 45, 11), [0, true], `${w.map.name}: through the gap`);
+    const [hit] = go(-38, 4, 28, 7); assert.ok(hit > 1, `${w.map.name}: ran into the hull (${hit})`);
+  }
+});
+
+test('the drawn hull of a wreck lies on the solid one', () => {
+  for (const w of worlds) for (const s of w.ships) for (const p of s.parts) {
+    const ship = SHIPS[s.kind], { from, to } = ship.parts[p.part], own = w.solids.filter((q) => q.ship); let off = 0, n = 0, worst = 0;
+    for (let u = from + 0.04; u < to - 0.03; u += 0.02) for (const side of [-1, 1]) for (const v of [0.3, 0.5, 0.7, 0.9]) { const [x, y, z] = skinAt(ship, u, v), at = [0, 1, 2].map((d) => p.origin[d] + p.axes[0][d] * x * side + p.axes[1][d] * y + p.axes[2][d] * z), d = Math.abs(Math.min(...own.map((q) => solidDistance(q, ...at)))); off += d; n++; worst = Math.max(worst, d); }
+    if (process.env.SHOW) console.log(w.map.id, s.kind, p.part, (off / n).toFixed(2), worst.toFixed(2)); assert.ok(off / n < 0.6 && worst < 2.2, `${w.map.name} ${s.kind}: ${off / n} on average, ${worst} at worst`);
+  }
 });

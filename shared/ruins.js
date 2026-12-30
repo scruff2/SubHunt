@@ -1,6 +1,7 @@
 // The sunken city: buildings made of simple solid shapes, for the server to collide with and the page to draw.
 // Every solid has a centre (x, y, z), half sizes, a turn about the vertical (yaw) and a `look` for drawing.
 //   box: hx, hy, hz     cyl: r, hy (upright)     log: r, hz (lying along its own z)
+//   beam: hx, hy, hz with `axes`, its own three directions: a box lying at any angle
 //   dome: r (upper half of a ball)     gable: hx, hy, hz (a pitched roof, ridge along z)
 import { rng } from './noise.js';
 
@@ -11,6 +12,11 @@ export const TRIDENT = { arm: [[0.3, 23.6], [4, 23], [7.6, 24.4], [9.9, 27.8], [
 
 /** Distance from a point to a solid; negative inside. */
 export function solidDistance(s, x, y, z) {
+  if (s.k === 'beam') {
+    const u = x - s.x, v = y - s.y, w = z - s.z, [p, q, r] = s.axes;
+    const a = Math.abs(u * p[0] + v * p[1] + w * p[2]) - s.hx, b = Math.abs(u * q[0] + v * q[1] + w * q[2]) - s.hy, c = Math.abs(u * r[0] + v * r[1] + w * r[2]) - s.hz;
+    return a > 0 || b > 0 || c > 0 ? Math.hypot(Math.max(a, 0), Math.max(b, 0), Math.max(c, 0)) : Math.max(a, b, c);
+  }
   const dx = x - s.x, dy = y - s.y, dz = z - s.z, lx = Math.abs(dx * s.c - dz * s.s), lz = Math.abs(dx * s.s + dz * s.c);
   if (s.k === 'cyl' || s.k === 'log') {
     const a = s.k === 'cyl' ? Math.hypot(dx, dz) - s.r : Math.hypot(lx, dy) - s.r, b = s.k === 'cyl' ? Math.abs(dy) - s.hy : lz - s.hz;
@@ -22,8 +28,8 @@ export function solidDistance(s, x, y, z) {
   return a > 0 || b > 0 || c > 0 ? Math.hypot(Math.max(a, 0), Math.max(b, 0), Math.max(c, 0)) : Math.max(a, b, c);
 }
 /** How far a solid reaches sideways and upwards from its centre. */
-export const reach = (s) => (s.k === 'cyl' || s.k === 'dome' ? s.r : s.k === 'log' ? Math.hypot(s.r, s.hz) : Math.hypot(s.hx, s.hz));
-export const rise = (s) => (s.k === 'dome' || s.k === 'log' ? s.r : s.hy);
+export const reach = (s) => (s.k === 'beam' ? s.far : s.k === 'cyl' || s.k === 'dome' ? s.r : s.k === 'log' ? Math.hypot(s.r, s.hz) : Math.hypot(s.hx, s.hz));
+export const rise = (s) => (s.k === 'beam' ? s.tall : s.k === 'dome' || s.k === 'log' ? s.r : s.hy);
 
 /** Builds the city on a world whose sea floor is finished. */
 export function buildCity(world) {

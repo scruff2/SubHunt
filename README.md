@@ -1,16 +1,18 @@
 # SubHunt
 
-An online submarine battle in 3D for two to four players, played in the browser. Reefs, sandbars, trenches, caves and seamounts
-to hide in; sonar, a radio mast, torpedoes, mines and decoys to hunt with.
+An online submarine battle in 3D for two to four players, played in the browser. Reefs, sandbars, trenches, caves, seamounts,
+shipwrecks and a sunken city to hide in; sonar, a radio mast, torpedoes, mines and decoys to hunt with.
 
 **Play it at [buracao.com/subhunt](https://buracao.com/subhunt/).** Nothing to install.
 
-![A submarine passing over a coral reef with its headlamp on](docs/images/reef.jpg)
+![A submarine passing an old wooden shipwreck, its ribs showing where planks have gone](docs/images/wreck.jpg)
 
 | | |
 | --- | --- |
-| ![A sinking submarine lit by an explosion, pouring out bubbles](docs/images/sinking.jpg) A kill over the reef | ![A submarine coming out of a dark cave, lamps lit](docs/images/cave.jpg) Out of a cave |
-| ![A submarine leaving a rock passage for open water](docs/images/tunnel.jpg) Slipping out to open water | ![The game screen after a sonar ping, with two enemies marked](docs/images/play.jpg) Two contacts after a ping |
+| ![A submarine sailing between the two halves of a sunken freighter](docs/images/freighter.jpg) Between the halves of a freighter | ![A submarine coming up to a sunken Greek temple](docs/images/temple.jpg) The temple of Atlantis |
+| ![A submarine passing a giant bronze trident on the sea floor](docs/images/trident.jpg) Poseidon's trident | ![A submarine passing over a coral reef with its headlamp on](docs/images/reef.jpg) Over the reef |
+| ![A submarine coming out of a dark cave, lamps lit](docs/images/cave.jpg) Out of a cave | ![A submarine leaving a rock passage for open water](docs/images/tunnel.jpg) Slipping out to open water |
+| ![A sinking submarine lit by an explosion, pouring out bubbles](docs/images/sinking.jpg) A kill over the reef | ![The game screen after a sonar ping, with two enemies marked](docs/images/play.jpg) Two contacts after a ping |
 
 ## How to play
 
@@ -19,6 +21,20 @@ To learn the controls first, pick **Practice alone** and hunt a stationary targe
 
 Two players fight a duel. With 3 or 4 it is everyone for themselves: the last submarine afloat wins the round, and anyone sunk
 watches the rest. The first to win two rounds takes the match.
+
+There are four battlegrounds, each 2.4 km across, and each with two old shipwrecks: a freighter broken in half, with room to
+sail between the halves, and a wooden sailing ship.
+
+| Battleground | What to expect |
+| --- | --- |
+| Coral Shelf | Wide reefs to hide in, cut by a winding trench |
+| Blackwater Trench | An abyss splits the map; a rock gate blocks the middle |
+| Cathedral Seamounts | Thirteen hollow mountains, every one with a way through |
+| Atlantis | A drowned city ringed by canals, with a temple and a pyramid to sail through |
+
+Rock, ruins and wrecks are solid: they stop submarines and torpedoes, and hide you from sonar. The chart (`M`) shows them all.
+
+<img src="docs/images/chart.jpg" width="440" alt="The chart of Atlantis: ring canals round the temple, sandbars in gold, caves as dashed lines, supplies in green and the two shipwrecks in brown">
 
 | Key | Action |
 | --- | --- |
@@ -49,7 +65,7 @@ Open the address it prints. Others on your network can join at the network addre
 
 | Folder | What it does |
 | --- | --- |
-| `shared/` | The sea floor (`world.js`, `maps.js`) and submarine motion (`sim.js`). Server and browser run the same code. |
+| `shared/` | The sea floor (`world.js`, `maps.js`), ruins (`ruins.js`), shipwrecks (`ships.js`) and submarine motion (`sim.js`). Server and browser run the same code. |
 | `server/` | `room.js` runs a match: weapons, sonar, rounds. `index.js` serves the page and connects players. |
 | `public/js/gfx/` | Rendering with Three.js. All textures and models are generated in code. |
 | `public/js/` | Controls and prediction (`game.js`), instruments (`hud.js`), sound (`audio.js`), menus (`main.js`). |
@@ -59,7 +75,7 @@ The server decides everything. While you are still fighting, it only sends you w
 browser can't reveal a hidden enemy. Someone already sunk in a match of 3 or 4 is sent everything, so they can watch.
 
 **Tuning:** how the submarine handles is in `HANDLING` (`shared/sim.js`); weapon and round settings are in `RULES` (`shared/sim.js`) and at the top of `server/room.js`.
-Battlegrounds are lists of shelves, trenches, mountains, caves and sandbars in `shared/maps.js`. The buildings of Atlantis are in `shared/ruins.js`.
+Battlegrounds are lists of shelves, trenches, mountains, caves, sandbars and wrecks in `shared/maps.js`. The buildings of Atlantis are in `shared/ruins.js`, the lines of the wrecks in `shared/ships.js`.
 
 The sonar operator's voice is recorded with a free speech model; see [VOICE.md](VOICE.md).
 

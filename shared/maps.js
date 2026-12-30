@@ -4,6 +4,7 @@
 //   mounts:   seamounts; `cave` hollows a chamber with a tunnel at each angle (degrees)
 //   sandbars: soft banks just under the surface that ground a careless sub, as [x, z] points
 //   tunnels:  extra passages through solid rock, as points [x, y, z]
+//   ships:    old wrecks (see ships.js); `turn` is the bow's direction in half circles from +z
 //   city:     ruins (see ruins.js) on level ground within this distance of the middle; `bare` shelves get no supplies
 const ring = (r) => Array.from({ length: 49 }, (_, i) => [Math.sin((i / 24) * Math.PI) * r, Math.cos((i / 24) * Math.PI) * r]);
 
@@ -45,6 +46,7 @@ export const MAPS = [
       { x: -980, z: 230, r: 140, top: -58 },
       { x: 980, z: 110, r: 150, top: -48 },
     ],
+    ships: [{ kind: 'freighter', x: 510, z: -130, turn: 0 }, { kind: 'sailer', x: -370, z: 270, turn: 0.5 }],
     tunnels: [{ r: 14, pts: [[-60, -92, 110], [10, -130, 45], [75, -178, -10], [95, -190, 12]] }],
   },
   {
@@ -88,6 +90,7 @@ export const MAPS = [
       { x: -1000, z: 430, r: 130, top: -70 },
       { x: 1000, z: -430, r: 130, top: -70 },
     ],
+    ships: [{ kind: 'freighter', x: 610, z: -350, turn: 0.25 }, { kind: 'sailer', x: -90, z: 470, turn: 0.375 }],
     tunnels: [
       { r: 14, pts: [[-290, -104, 250], [-270, -140, 160], [-250, -190, 60], [-245, -205, 0]] },
       { r: 14, pts: [[290, -104, -250], [270, -140, -160], [250, -190, -70], [245, -205, -20]] },
@@ -133,6 +136,7 @@ export const MAPS = [
       { x: 50, z: 860, r: 175, top: -30, cave: { y: -122, r: 16, chamber: 30, angles: [90, 330] } },
       { x: -50, z: -860, r: 175, top: -30, cave: { y: -122, r: 16, chamber: 30, angles: [270, 150] } },
     ],
+    ships: [{ kind: 'freighter', x: 930, z: 450, turn: 0.375 }, { kind: 'sailer', x: 410, z: -950, turn: 0.625 }],
     tunnels: [],
   },
   {
@@ -162,6 +166,7 @@ export const MAPS = [
       { x: 730, z: 790, r: 180, top: -36, cave: { y: -100, r: 15, chamber: 28, angles: [30, 220] } },
       { x: -960, z: 520, r: 150, top: -60 },
     ],
+    ships: [{ kind: 'freighter', x: 630, z: -730, turn: 0.625 }, { kind: 'sailer', x: 70, z: 470, turn: 0.5 }],
     tunnels: [],
     showcase: { x: 0, y: -37, z: 80 },
   },

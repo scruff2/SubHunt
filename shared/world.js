@@ -3,6 +3,7 @@
 // so what you see is exactly what you hit.
 import { MAPS } from './maps.js';
 import { buildCity, solidDistance, reach, rise } from './ruins.js';
+import { layShips, SHIPS } from './ships.js';
 import { hash3, noise2, noise3, fbm2, rng } from './noise.js';
 
 export const HALF = 1200;         // world spans -HALF..HALF on x and z
@@ -51,8 +52,8 @@ export class World {
     this.#growCoralHeads();
     this.#carveCaves();
     this.#findTops();
-    this.roof = this.top;                     // like `top`, with the roofs of buildings
-    if (this.map.city) this.#raiseCity();
+    this.roof = this.top;                     // like `top`, with the roofs of buildings and the decks of wrecks
+    const built = [...(this.map.city ? buildCity(this) : []), ...(this.map.ships ? layShips(this) : [])]; if (built.length) this.#raise(built);
     this.crates = this.#placeCrates();
     this.spawns = this.#findSpawns();
   }
@@ -136,6 +137,7 @@ export class World {
       const x = (rand() * 2 - 1) * (HALF - 140), z = (rand() * 2 - 1) * (HALF - 140), r = 8 + rand() * 7, tall = 10 + rand() * 14;
       const c = Math.round((z + HALF) / CELL) * NX + Math.round((x + HALF) / CELL);
       if (this.reef[c] < 0.55 || Math.hypot(x, z) < (this.map.city ?? 0) || this.map.shelves.some((s) => Math.hypot(s.x - x, s.z - z) < r + 26)) continue;      // supplies wait there
+      if (this.map.ships?.some((s) => Math.hypot(s.x - x, s.z - z) < r + SHIPS[s.kind].room)) continue;
       if (this.coralHeads.some((o) => Math.hypot(o.x - x, o.z - z) < 30)) continue;
       const y = this.baseHeight(x, z), t = Math.min(tall, -12 - y);
       if (t < 7) continue;
@@ -197,9 +199,9 @@ export class World {
     }
   }
 
-  /** Puts up the buildings, notes which squares they are near, and how high their roofs are. */
-  #raiseCity() {
-    this.solids = buildCity(this); this.bins = new Array(BINS * BINS); this.roof = this.top.slice();
+  /** Takes in buildings and wrecks: notes which squares they are near, and how high their roofs are. */
+  #raise(solids) {
+    this.solids = solids; this.bins = new Array(BINS * BINS); this.roof = this.top.slice();
     for (const s of this.solids) {
       const far = reach(s) + NEAR, cell = (v) => clamp(Math.floor((v + HALF) / BIN), 0, BINS - 1);
       for (let k = cell(s.z - far); k <= cell(s.z + far); k++) for (let i = cell(s.x - far); i <= cell(s.x + far); i++) (this.bins[k * BINS + i] ??= []).push(s);

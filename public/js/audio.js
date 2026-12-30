@@ -26,6 +26,9 @@ export class Sound {
     this.hum = [1, 1.503, 2.01, 6.02].map((k) => { const o = node('Oscillator', { frequency: 34 * k }); o.type = 'sawtooth'; o.connect(node('Gain', { gain: k > 5 ? 0.1 : 0.3 / k })).connect(this.motor); o.start(); return { o, k }; });
     this.leak = this.loop('highpass', 2100, 0.6); this.storm = this.loop('lowpass', 260, 0.5); this.rain = this.loop('highpass', 3800, 0.4);
     this.screw = this.propeller(720); this.enemy = this.propeller(900);
+    // The sonar operator's headphones: low, middling and high noise, all beating together.
+    const chop = node('Gain', { gain: 0.6 }), beat = node('Oscillator', { frequency: 2 }), depth = node('Gain', { gain: 0 }), out = node('Gain', { gain: 0 }); beat.connect(depth).connect(chop.gain); beat.start(); chop.connect(out).connect(this.bed);
+    this.phones = { beat, depth, out, bands: [[260, 1.6], [820, 1.1], [2700, 1.3]].map(([f, q]) => { const l = this.loop('bandpass', f, q); l.pan.disconnect(); l.pan.connect(chop); return l; }) };
     this.fish = [0, 1, 2].map(() => {   // torpedo motors
       const g = node('Gain', { gain: 0 }), pan = node('StereoPanner'), os = [1, 1.51, 2.98].map((k, i) => { const o = node('Oscillator', { frequency: 620 * k }); o.type = 'sawtooth'; o.connect(node('Gain', { gain: [0.4, 0.25, 0.12][i] })).connect(g); o.start(); return { o, k }; });
       g.connect(node('BiquadFilter', { frequency: 2600 })).connect(pan).connect(this.bed); return { g, pan, os };
@@ -52,14 +55,16 @@ export class Sound {
     const t = this.ctx.currentTime, set = (p, x, ease = 0.2) => p.setTargetAtTime(x, t, ease), v = s ? clamp(Math.abs(s.speed) / 15.4, 0, 1) : 0, turn = s ? clamp(Math.abs(s.speed) / 3 - 0.05, 0, 1) : 0;
     // A hidden or covered window stops drawing, sometimes without telling the page. Without this the last sounds would play on for ever.
     const bed = this.bed.gain; bed.cancelScheduledValues(t); bed.setTargetAtTime(1, t, 0.1); bed.setTargetAtTime(0, t + 0.8, 0.25);
-    set(this.motor.gain, s ? 0.035 + turn * 0.115 + v * 0.2 : 0); set(this.tract.frequency, 620 + v * 1000); for (const h of this.hum) set(h.o.frequency, (32 + v * 44) * h.k);
-    set(this.screw.g.gain, turn * (0.03 + v * 0.42)); set(this.screw.beat.frequency, 0.8 + v * 6.5); set(this.flow.g.gain, v * v * 0.3); set(this.flow.f.frequency, 450 + v * 700);
+    // At the listening station our own machinery is kept out of the headphones.
+    const ear = s?.beam, own = ear ? 0.35 : 1, ph = this.phones; set(ph.out.gain, ear ? 1.35 : 0, 0.15); if (ear) { ph.bands.forEach((l, i) => set(l.g.gain, ear.tone[i] * [1.25, 0.8, 0.5][i], 0.15)); set(ph.depth.gain, ear.beat ? 0.4 : 0, 0.3); if (ear.beat) set(ph.beat.frequency, ear.beat, 0.4); }
+    set(this.motor.gain, own * (!s ? 0 : 0.035 + turn * 0.115 + v * 0.2)); set(this.tract.frequency, 620 + v * 1000); for (const h of this.hum) set(h.o.frequency, (32 + v * 44) * h.k);
+    set(this.screw.g.gain, own * turn * (0.03 + v * 0.42)); set(this.screw.beat.frequency, 0.8 + v * 6.5); set(this.flow.g.gain, v * v * 0.3); set(this.flow.f.frequency, 450 + v * 700);
     // Tanks: air hisses when she blows them to rise, water rumbles in when she floods them to dive.
     set(this.valve.g.gain, !s?.valve ? 0 : s.valve > 0 ? 0.03 : 0.06, s?.valve ? 0.25 : 0.4); if (s?.valve) set(this.valve.f.frequency, s.valve > 0 ? 2300 : 750);
     // Water spurting in; and in a storm, the seas overhead, fading as she goes deeper.
     set(this.leak.g.gain, s?.leak ? 0.045 + 0.03 * Math.random() : 0, 0.12); const gale = s?.gale ? Math.exp((s.up ?? -40) / 45) : 0; set(this.storm.g.gain, gale * (0.5 + 0.35 * Math.sin(t * 0.9) * Math.sin(t * 0.37)), 0.5); set(this.rain.g.gain, gale * gale * 0.07, 0.4);
     // Below 1 she was found by ping, not by ear.
-    const c = s?.contact?.q >= 1 ? s.contact : null; set(this.enemy.g.gain, c ? clamp((c.q - 0.75) * 0.34, 0.13, 0.75) * c.turn : 0, 0.4); if (c) { set(this.enemy.pan.pan, c.pan); set(this.enemy.beat.frequency, s.warship ? 7 : 2.6 + c.q); }
+    const c = s?.contact?.q >= 1 ? s.contact : null; set(this.enemy.g.gain, c ? clamp((c.q - 0.75) * 0.34, 0.13, 0.75) * c.turn * (ear ? 0.3 : 1) : 0, 0.4); if (c) { set(this.enemy.pan.pan, c.pan); set(this.enemy.beat.frequency, s.warship ? 7 : 2.6 + c.q); }
     this.fish.forEach((f, i) => { const q = s?.torpedoes[i]; set(f.g.gain, q ? 0.42 * Math.exp(-q.d / 130) * (q.mine ? 0.7 : 1.3) : 0, 0.08); if (q) { set(f.pan.pan, q.pan, 0.08); for (const o of f.os) set(o.o.frequency, 620 * o.k * q.pitch, 0.08); } });
     if (!s) return;
     // Snapping shrimp crackle around coral, and now and then something large calls far off.

@@ -7,12 +7,15 @@ import { Game } from './game.js';
 import { Hud, deg } from './hud.js';
 import { addMatch, records, forget } from './record.js';
 import { Sound } from './audio.js';
+import { Station } from './station.js';
 
 const $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)];
 const store = { get: (k, d) => localStorage.getItem('subhunt-' + k) ?? d, set: (k, v) => localStorage.setItem('subhunt-' + k, v) };
 const sound = new Sound(), hud = new Hud(), LEVELS = ['high', 'medium', 'low'];
 const VERSION = $('meta[name=version]').content, AGAIN = 'subhunt-again';
 let ocean, game = null, room = null, map = 0, online = true, creak = 20, beep = 0, contacts = new Set(), hurt = 0, tubes = 2, seats = 2;
+
+let station;
 
 // ---- start-up --------------------------------------------------------------------
 const SOUNDING = 'Please wait. Sounding the sea floor';
@@ -52,21 +55,22 @@ const net = new Net({
     net.send({ t: 'ready' });
   },
   room: onRoom,
-  s(m) { game?.onSnapshot(m); },
+  s(m) { game?.onSnapshot(m); if (game) station.hear(m, m.me); },
   ev(m) { if (game) onEvent(m); },
 });
+station = new Station(net);
 
 /** Puts us in our submarine, once the sea is ready. */
 function board(m) {
   if (game?.net === net && game.slot === m.slot && game.world === ocean.world) return;
-  game = new Game(ocean, net, m.slot); game.onBoom = (b) => onEvent({ e: 'boom', ...b }); game.gale = m.opt?.weather === 'storm'; ocean.setSky(m.opt?.time, m.opt?.weather); if (m.mission || (m.opt?.ships ?? 'none') !== 'none') ocean.prepareAbove(); net.send({ t: 'lamp', on: true }); game.onSettle = (w) => sound.settle(Math.hypot(w.x - game.eye.x, w.y - game.eye.y, w.z - game.eye.z), w === game.wrecks[game.slot] ? 0 : game.side(w.x, w.z)); contacts.clear(); document.body.className = 'playing'; $('#hud').hidden = false; $('#menuError').textContent = ''; $('#create').disabled = $('#solo').disabled = false;
+  game = new Game(ocean, net, m.slot); game.onBoom = (b) => onEvent({ e: 'boom', ...b }); game.gale = m.opt?.weather === 'storm'; ocean.setSky(m.opt?.time, m.opt?.weather); if (m.mission || (m.opt?.ships ?? 'none') !== 'none') ocean.prepareAbove(); net.send({ t: 'lamp', on: true }); game.onSettle = (w) => sound.settle(Math.hypot(w.x - game.eye.x, w.y - game.eye.y, w.z - game.eye.z), w === game.wrecks[game.slot] ? 0 : game.side(w.x, w.z)); contacts.clear(); station.clear(); station.toggle(false); document.body.className = 'playing'; $('#hud').hidden = false; $('#menuError').textContent = ''; $('#create').disabled = $('#solo').disabled = false;
   $('#howJoin').replaceChildren(document.createElement('span'), ...(m.password ? [' The password is ', Object.assign(document.createElement('strong'), { textContent: m.password }), '; the link works without it.'] : [])); history.replaceState(null, '', `?room=${m.code}`); hud.timed = []; hud.held.clear(); if (room) onRoom(room); document.activeElement?.blur();
 }
 
 function onRoom(m) {
   const before = room; room = m; if (!game) return; const me = game.slot, others = m.players.filter((p, i) => p && i !== me), teams = m.opt?.mode === 'teams', ours = (n) => n === me || (teams && n !== null && n % 2 === me % 2), [foe] = others, crowd = m.seats > 2, names = (list) => new Intl.ListFormat('en').format(list.map((p) => p.name));
   game.teams = teams; ocean.colours(teams); game.paused = m.paused; hud.names(m, me); $('#lobby').hidden = m.phase !== 'waiting'; $('#practice').hidden = m.phase !== 'practice'; $('#result').hidden = m.phase !== 'matchEnd';
-  if (m.phase === 'countdown' && !(before?.phase === 'countdown' && before.round === m.round)) { if (before?.round !== m.round || before?.phase !== 'play') { game.newRound(); sound.klaxon(); } }
+  if (m.phase === 'countdown' && !(before?.phase === 'countdown' && before.round === m.round)) { if (before?.round !== m.round || before?.phase !== 'play') { game.newRound(); station.clear(); sound.klaxon(); } }
   if (m.phase === 'countdown' || m.phase === 'matchEnd') game.stopReel(); if (m.phase === 'matchEnd' && before && before.phase !== 'matchEnd' && m.players[me]) note(m, me, others, ours);
   if (m.phase === 'waiting' && before?.phase !== 'waiting') game.newRound();
   if (m.phase === 'waiting') showLobby(m, me);
@@ -170,7 +174,7 @@ function tellSunk(e, named) {
 }
 
 function toMenu() {
-  game = null; room = null; sound.hush(); document.body.className = 'menu'; refreshGames(); for (const id of ['#hud', '#lobby', '#practice', '#result', '#chart']) $(id).hidden = true; hud.banner(null); $('#pause').close(); document.body.classList.remove('ghost'); for (let n = 0; n < 4; n++) ocean.sub(n, null, 0); ocean.sunken([], 0); ocean.pod([], 0); ocean.fleet([], 0); ocean.scope = null; ocean.lookout = hud.picture(null); ocean.relics = []; ocean.setSky(); document.body.classList.remove('scoped', 'replay', 'dark'); for (const k of ['torpedo', 'mine', 'charge', 'relic']) ocean.sweepProps(k); sound.frame(null, 1);
+  station.toggle(false); station.clear(); game = null; room = null; sound.hush(); document.body.className = 'menu'; refreshGames(); for (const id of ['#hud', '#lobby', '#practice', '#result', '#chart']) $(id).hidden = true; hud.banner(null); $('#pause').close(); document.body.classList.remove('ghost'); for (let n = 0; n < 4; n++) ocean.sub(n, null, 0); ocean.sunken([], 0); ocean.pod([], 0); ocean.fleet([], 0); ocean.scope = null; ocean.lookout = hud.picture(null); ocean.relics = []; ocean.setSky(); document.body.classList.remove('scoped', 'replay', 'dark'); for (const k of ['torpedo', 'mine', 'charge', 'relic']) ocean.sweepProps(k); sound.frame(null, 1);
 }
 
 // ---- menus ---------------------------------------------------------------------------
@@ -247,8 +251,8 @@ addEventListener('keydown', (e) => {
     if (e.code === 'KeyC' && game.latest && !game.latest.mast[0]) { const block = mastBlock(game.shown), wait = Math.ceil(game.latest.mast[2]); if (block) hud.say(block === 'deep' ? `Mast: rise to ${RULES.mastDepth} m first` : 'Mast: slow to Silent first', '', 2.5); else if (wait) hud.say(`Mast ready in ${wait} s`, '', 1.5); }
     if (e.code === 'KeyP' && game.latest && !game.latest.pv) { const block = mastBlock(game.shown); if (block) hud.say(block === 'deep' ? `Periscope: rise to ${RULES.mastDepth} m first` : 'Periscope: slow to Silent first', '', 2.5); }
     if (e.code === 'Space' && !game.latest?.tubes.includes(0)) hud.say(game.latest?.tubes.every((t) => t < 0) ? 'No torpedoes left. Find supplies.' : 'Reloading', '', 1.5); }
-  else if (e.code === 'KeyL') { game.lamp = !game.lamp; net.send({ t: 'lamp', on: game.lamp }); } else if (e.code === 'KeyK') { if (game.reel) game.stopReel(); else if (game.lastReel && ['practice', 'roundEnd', 'matchEnd'].includes(game.phase)) game.play(game.lastReel); } else if (e.code === 'KeyV') game.resetView(); else if (e.code === 'KeyM') $('#chart').hidden = !$('#chart').hidden; else if (e.code === 'KeyH') $('#help').showModal();
-  else if (e.code === 'Escape') { if (!$('#chart').hidden) $('#chart').hidden = true; else $('#pause').showModal(); e.preventDefault(); }
+  else if (e.code === 'KeyL') { game.lamp = !game.lamp; net.send({ t: 'lamp', on: game.lamp }); } else if (e.code === 'KeyK') { if (game.reel) game.stopReel(); else if (game.lastReel && ['practice', 'roundEnd', 'matchEnd'].includes(game.phase)) game.play(game.lastReel); } else if (e.code === 'KeyV') game.resetView(); else if (e.code === 'KeyZ') { if (game.latest && !game.scoped && !game.reel) station.toggle(); else if (game.scoped) hud.say('Lower the periscope (P) to listen', '', 2.5); } else if (e.code === 'KeyM') $('#chart').hidden = !$('#chart').hidden; else if (e.code === 'KeyH') $('#help').showModal();
+  else if (e.code === 'Escape') { if (!$('#chart').hidden) $('#chart').hidden = true; else if (station.open) station.toggle(false); else $('#pause').showModal(); e.preventDefault(); }
 });
 // Browsers keep a page silent until it is touched, and a reload mid-match starts that over.
 for (const t of ['pointerdown', 'keydown']) addEventListener(t, () => sound.start(), true);
@@ -268,8 +272,9 @@ let last = performance.now();
 function frame(now) {
   requestAnimationFrame(frame); const ms = now - last, dt = Math.min(0.1, ms / 1000); last = now; if (!ocean.world) return;
   if (game && game.world === ocean.world) {
-    game.update(dt); ocean.lookout = hud.picture(game.lookout); if (game.latest) { hud.update(game, ocean.camera); if (!$('#chart').hidden) hud.chart(game); }
-    const m = game.latest, s = game.shown; sound.frame(game.heard(), dt); if (hud.danger && (beep -= dt) < 0) { sound.alarm(); beep = Math.max(0.28, Math.min(1.2, hud.danger / 170)); }
+    if (station.open && (game.ghost || game.reel || game.scoped)) station.toggle(false); game.trace = game.ghost ? null : station.mark; game.tuned = station.beam?.n && !game.ghost ? station.beam.b : null;
+    game.update(dt); ocean.lookout = hud.picture(game.lookout); if (game.latest) { hud.update(game, ocean.camera); if (!$('#chart').hidden) hud.chart(game); station.draw(game.shown); }
+    const m = game.latest, s = game.shown; sound.frame({ ...game.heard(), beam: station.sound }, dt); if (hud.danger && (beep -= dt) < 0) { sound.alarm(); beep = Math.max(0.28, Math.min(1.2, hud.danger / 170)); }
     // The hull starts to complain at 110 m, and more often the deeper she goes.
     // A battered one does so anywhere.
     const weak = m && m.hull > 0 && m.hull < 45; if ((s.y < -110 || weak) && (creak -= dt) < 0) { sound.creak(); creak = (4 + Math.random() * 12) * Math.min(s.y < -110 ? Math.max(0.6, 3.4 + s.y / 75) : 9, weak ? 0.6 + m.hull / 40 : 9); }
@@ -285,4 +290,4 @@ pickMap(0); invite(invited);
 const again = sessionStorage.getItem(AGAIN); sessionStorage.removeItem(AGAIN);
 if (again) { renewed = true; request(JSON.parse(again)); }
 else if (invited && net.seat?.code === invited) net.open({ t: 'resume', ...net.seat });
-if (location.hostname === 'localhost') window.subhunt = { get game() { return game; }, ocean, hud, net };
+if (location.hostname === 'localhost') window.subhunt = { get game() { return game; }, ocean, hud, net, station };

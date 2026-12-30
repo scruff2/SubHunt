@@ -5,6 +5,7 @@ import { Nature, WHALE } from './nature.js';
 import { Fleet } from './fleet.js';
 import { Treasure, Mission, rivalsIn, missionTime } from './quests.js';
 import { pickOptions, MISSIONS } from '../shared/options.js';
+import { EVERY, newEar, point, fool, overhear, listen } from './listen.js';
 import { DT, RULES, MOTION, HULLS, MAX_SPEED, HALF_LENGTH as L, mastBlock, newSub, stepSub, forward, engineNoise, wrapAngle } from '../shared/sim.js';
 
 const READY = 60;                 // seconds a player's page has to get the sea ready before the seat is given up
@@ -174,7 +175,7 @@ export class Room {
     Object.assign(p, {
       sub: newSub(spawn), input: { o: 1, r: 0, v: 0 }, seq: p.seq ?? 0, hull: 100, tubes: Array(RULES.tubes).fill(0), reserve: RULES.reserve,
       mines: RULES.mines, decoys: RULES.decoys, pingWait: 0, burst: 0, exposed: 0, mineSight: 0, bump: 0, bearing: null, heard: new Map(), pinged: new Map(), fireWait: 0, mastUp: false, mastTime: 0, mastWait: 0,
-      leak: 0, jam: 0, power: 0, scopeUp: false, ships: 0, lamp: p.bot ? this.options.time !== 'night' : p.lamp ?? true,
+      leak: 0, jam: 0, power: 0, scopeUp: false, ear: newEar(), ships: 0, lamp: p.bot ? this.options.time !== 'night' : p.lamp ?? true,
     });
   }
 
@@ -247,7 +248,7 @@ export class Room {
     });
   }
 
-  tell(p, msg) { if (p?.connected) p.send(msg); }
+  tell(p, msg) { if (msg.t === 'ev' && p) overhear(p, msg); if (p?.connected) p.send(msg); }
   event(msg) { for (const p of this.players) this.tell(p, { t: 'ev', ...msg }); }
 
   // ---- player actions ----------------------------------------------------------
@@ -268,6 +269,7 @@ export class Room {
         if (p.hull > 0 && ['play', 'waiting', 'practice'].includes(this.phase)) this[m.t](p);
         break;
       case 'lamp': p.lamp = m.on === true; break;
+      case 'listen': point(this, p, m.b); break;
       case 'start':    // the host needn't wait for every seat to fill
         if (this.phase === 'waiting' && (this.fill || (this.here.length > 1 && !this.teams)) && this.host === p && this.here.every((q) => q.ready)) this.startMatch();
         break;
@@ -329,7 +331,7 @@ export class Room {
     p.decoys--; p.fireWait = 0.6;
     // Either blip may keep the old name, so the enemy can't tell which one is the sub.
     const d = { id: this.nextId++, owner: p.slot, x: p.sub.x - f[0] * 14, y: p.sub.y - f[1] * 14, z: p.sub.z - f[2] * 14, age: 0, contactId: this.contactName() };
-    if (this.random() < 0.5) [d.contactId, p.contactId] = [p.contactId, d.contactId];
+    if (this.random() < 0.5) { [d.contactId, p.contactId] = [p.contactId, d.contactId]; fool(this, p.slot, d.id); }
     this.decoys.push(d);
     this.tell(p, { t: 'ev', e: 'decoy' });
   }
@@ -665,6 +667,7 @@ export class Room {
     if (f) { msg.sh = f.ships.filter((o) => all || this.visible(eye, o, 260) || (up && dist(o, s) < reach * 1.2)).map((o) => [o.id, o.kind === 'destroyer' ? 0 : 1, r2(o.x), r2(o.z), r4(o.yaw), r2(o.speed), o.contactId, f.friendly(p.slot) ? 1 : 0, ...(o.fires.length ? [o.fires] : [])]); msg.dch = f.charges.filter((c) => all || this.visible(eye, c, 220)).map((c) => [c.id, r2(c.x), r2(c.y), r2(c.z)]); if (f.freighters) msg.cv = [f.freighters, f.sunk, f.away]; }
     // Through the periscope: raised masts, and hulls so shallow that they break the surface or leave a wash. Whales blowing look much the same.
     if (up) msg.pv = [...this.foes(p).filter((q) => q.hull > 0 && dist(q.sub, s) < reach && (q.mastUp || q.scopeUp || q.sub.y > -6.5)).map((q) => [q.slot, r2(q.sub.x), r2(q.sub.z), r4(q.sub.yaw), q.mastUp || q.scopeUp ? 1 : 0, q.sub.y > -6.5 ? 1 : 0]), ...this.nature.whales.filter((w) => w.y > -7 && dist(w, s) < reach).map((w) => [10 + w.i, r2(w.x), r2(w.z), r4(w.yaw), 2, 0])];
+    if (!down && !this.paused && !p.bot && this.tick % EVERY === 0 && ['play', 'waiting', 'practice', 'countdown'].includes(this.phase)) Object.assign(msg, listen(this, p));
     if (this.quest) Object.assign(msg, this.quest.view(p));
     return msg;
   }

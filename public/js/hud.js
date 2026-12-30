@@ -31,7 +31,7 @@ export class Hud {
   /** The corner picture of a ship that was hit: returns where on the page it goes. */
   picture(view) {
     const box = $('#lookout'), text = !view ? '' : `${view.kind === 'destroyer' ? 'Destroyer' : 'Freighter'} ${view.sunk ? 'going down' : 'hit and burning'}`; if (box.hidden !== !view) box.hidden = !view; if (!view) return null;
-    if (this.seen !== text) { this.seen = text; $('#lookout figcaption').textContent = text; } const r = $('#lookout div').getBoundingClientRect(); return { ...view, left: r.left, top: r.top, wide: r.width, tall: r.height };
+    if (this.seen !== text) { this.seen = text; $('#lookout figcaption').textContent = text; } const r = $('#lookout div').getBoundingClientRect(); return !r.width ? null : { ...view, left: r.left, top: r.top, wide: r.width, tall: r.height };
   }
 
   // ---- every frame ------------------------------------------------------------
@@ -105,6 +105,7 @@ export class Hud {
     }
     const pin = (yaw, color, label) => { let d = deg(yaw) - head; d -= 360 * Math.round(d / 360); const off = Math.abs(d) > 63, x = W / 2 + Math.max(-63, Math.min(63, d)) * px; g.globalAlpha = 1; g.fillStyle = color; g.beginPath(); if (off) { const k = Math.sign(d); g.moveTo(x + k * 14, 26); g.lineTo(x - k * 6, 12); g.lineTo(x - k * 6, 40); } else { g.moveTo(x, 44); g.lineTo(x - 13, 20); g.lineTo(x + 13, 20); } g.fill(); g.font = `600 22px ${FACE}`; if (!off) g.fillText(label, x, 15); };
     for (const c of m.c) pin(c.x === undefined ? c.b : Math.atan2(c.x - s.x, c.z - s.z), '#ff8a5c', c.id);
+    if (game.tuned !== null && game.tuned !== undefined) pin(game.tuned, '#ffd27a', 'Sound');
     const radio = game.report; if (radio) pin(Math.atan2(radio.x - s.x, radio.z - s.z), '#ffc9a8', 'Radio');
     for (const t of game.torpedoes ?? []) if (!t.mine) pin(Math.atan2(t.x - s.x, t.z - s.z), '#ff3b1f', '!');
     // Where the bow will come to rest if the rudder is released now.
@@ -130,6 +131,8 @@ export class Hud {
       const [a, b] = at(radio.x, radio.z), r = (RULES.radioRadius / RANGE) * R; g.globalAlpha = radio.fade; g.fillStyle = 'rgba(255,138,92,.2)'; g.strokeStyle = '#ff8a5c'; g.lineWidth = 3; g.setLineDash([9, 7]); g.beginPath(); g.arc(a, b, r, 0, 7); g.fill(); g.stroke(); g.setLineDash([]);
       if (Math.hypot(a - C, b - C) > R + r) dot(radio.x, radio.z, 8, '#ff8a5c', true); g.globalAlpha = 1;
     }
+    // Where the listening station puts the sound it follows, or just the way it lies.
+    if (game.tuned !== null && game.tuned !== undefined) { const t = game.trace, [a, b] = t ? at(t.x, t.z) : at(s.x + Math.sin(game.tuned) * 2 * RANGE, s.z + Math.cos(game.tuned) * 2 * RANGE); g.strokeStyle = '#ffd27a'; g.lineWidth = 2; g.setLineDash([4, 8]); g.beginPath(); g.moveTo(C, C); g.lineTo(a, b); g.stroke(); g.setLineDash([]); if (t) { g.lineWidth = 3; g.beginPath(); g.arc(a, b, (t.r / RANGE) * R, 0, 7); g.stroke(); if (Math.hypot(a - C, b - C) > R + (t.r / RANGE) * R) dot(t.x, t.z, 8, '#ffd27a', true); } }
     g.font = `600 22px ${FACE}`; g.textAlign = 'left';
     for (const c of m.c) {
       if (c.x === undefined) { const rel = Math.atan2(Math.sin(c.b) * rx + Math.cos(c.b) * rz, Math.sin(c.b) * fx + Math.cos(c.b) * fz); g.fillStyle = `rgba(255,138,92,${0.16 + 0.16 * c.q})`; g.beginPath(); g.moveTo(C, C); g.arc(C, C, R, rel - Math.PI / 2 - 0.15, rel - Math.PI / 2 + 0.15); g.fill(); }
@@ -200,6 +203,7 @@ export class Hud {
     for (const q of m.ar ?? []) if (q[4] === 0) { const [a, b] = P(q[1], q[3]); g.beginPath(); g.moveTo(a, b - 13); g.lineTo(a + 10, b); g.lineTo(a, b + 13); g.lineTo(a - 10, b); g.closePath(); g.fillStyle = '#ffd257'; g.fill(); g.stroke(); } if (game.lost) disc(game.lost.x, game.lost.z, 10, '#6df0ae'); for (const h of game.ships ?? []) disc(h.x, h.z, 10, h.ours ? '#6df0ae' : '#ff5a3c');
     for (const f of game.foes.values()) if (game.friend(f.slot)) disc(f.x, f.z, 11, '#bfe9d6');
     const radio = game.report; if (radio) { g.save(); g.globalAlpha = radio.fade; g.fillStyle = 'rgba(255,90,60,.28)'; g.strokeStyle = '#ff5a3c'; g.lineWidth = 4; g.setLineDash([12, 9]); g.beginPath(); g.arc(...P(radio.x, radio.z), (RULES.radioRadius / (2 * HALF)) * S, 0, 7); g.fill(); g.stroke(); g.restore(); }
+    if (game.trace) { circle(game.trace.x, game.trace.z, game.trace.r, '#ffd27a'); disc(game.trace.x, game.trace.z, 5, '#ffd27a'); }
     for (const q of m.mn) disc(q[1], q[3], 6, q[4] ? '#8fe3bd' : '#ff3b1f'); g.save(); g.translate(...P(s.x, s.z)); g.rotate(-s.yaw); g.beginPath(); g.moveTo(0, -22); g.lineTo(13, 16); g.lineTo(0, 8); g.lineTo(-13, 16); g.closePath(); g.fillStyle = '#fff'; g.fill(); g.stroke(); g.restore();
   }
 }

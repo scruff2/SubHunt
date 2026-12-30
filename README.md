@@ -34,6 +34,10 @@ watches the rest. The first to win two rounds takes the match.
 | Surface ships | A destroyer that hunts everyone with depth charges, or an escorted convoy to sink. Hit one and a small picture shows her burn, and go down over about a minute |
 | Time and weather | Day, dusk or night; calm or storm |
 
+You can hunt without giving yourself away. The listening station (`Z`) draws every sound as a line moving down the screen, on the
+bearing it comes from. Click a line to listen to it, and the crew name it: submarine, whale, destroyer, freighter or torpedo. Steer across the
+bearing and then turn, and they work out how far off it is. A decoy sounds almost like a submarine, but its beat is too regular.
+
 Things to know at sea: currents run through the trenches and canals; whales look like submarines on sonar; hard hits cause leaks, jam
 the rudder or knock out the electrics until repaired; and each round ends with the last torpedo's run, seen from behind it. Your record
 (wins, sinkings, hit rate, longest hit) is kept in your browser under your captain's name.
@@ -61,6 +65,7 @@ Rock, ruins and wrecks are solid: they stop submarines and torpedoes, and hide y
 | `↓` `↑` or `R` `F` | Rise, dive |
 | `Space` | Fire a homing torpedo |
 | `Q` | Sonar ping: finds enemies, and tells them where you are |
+| `Z` | Listening station: hear, name and track others without giving yourself away |
 | `E` | Lay a mine behind you |
 | `X` | Drop a decoy |
 | `C` | Raise or lower the radio mast |
@@ -86,9 +91,9 @@ Open the address it prints. Others on your network can join at the network addre
 | Folder | What it does |
 | --- | --- |
 | `shared/` | The sea floor (`world.js`, `maps.js`), ruins (`ruins.js`), shipwrecks (`ships.js`) and submarine motion (`sim.js`). `options.js` lists the game options and missions. Server and browser run the same code. |
-| `server/` | `room.js` runs a match: weapons, sonar, rounds. `captain.js` is the computer captain, `fleet.js` the ships, `nature.js` the whales and fish, `quests.js` treasure and missions. `index.js` serves the page and connects players. |
+| `server/` | `room.js` runs a match: weapons, sonar, rounds. `captain.js` is the computer captain, `fleet.js` the ships, `listen.js` what the listening station hears, `nature.js` the whales and fish, `quests.js` treasure and missions. `index.js` serves the page and connects players. |
 | `public/js/gfx/` | Rendering with Three.js. All textures and models are generated in code. |
-| `public/js/` | Controls and prediction (`game.js`), instruments (`hud.js`), sound (`audio.js`), menus (`main.js`). |
+| `public/js/` | Controls and prediction (`game.js`), instruments (`hud.js`), the listening station (`station.js`, `plot.js`), sound (`audio.js`), menus (`main.js`). |
 | `tests/` | `npm test` |
 
 The server decides everything. While you are still fighting, it only sends you what your sonar or eyes could detect, so a modified

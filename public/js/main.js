@@ -13,8 +13,9 @@ const VERSION = $('meta[name=version]').content, AGAIN = 'subhunt-again';
 let ocean, game = null, room = null, map = 0, online = true, creak = 20, beep = 0, contacts = new Set(), hurt = 0, tubes = 2, seats = 2;
 
 // ---- start-up --------------------------------------------------------------------
+const SOUNDING = 'Please wait. Sounding the sea floor';
 function loading(text, part = 0) { $('#loading').hidden = !text; $('#loading p').textContent = text ?? ''; $('#loading b').style.width = part * 100 + '%'; }
-loading('Sounding the sea floor');
+loading(SOUNDING);
 await new Promise((r) => setTimeout(r, 30));
 try { ocean = new Ocean($('#view')); } catch (e) { console.error(e); loading(null); $('#menuError').textContent = "SubHunt needs WebGL 2, which this browser or graphics card isn't providing. Try an up-to-date Chrome, Edge or Firefox."; throw e; }
 
@@ -29,7 +30,7 @@ setQuality(LEVELS.includes(store.get('quality')) ? store.get('quality') : guessQ
 $('#name').value = store.get('name', '');
 $('#maps').replaceChildren(...MAPS.map((m, i) => { const b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'radio'); b.append(m.name, Object.assign(document.createElement('small'), { textContent: m.blurb })); b.onclick = () => pickMap(i); return b; }));
 let sceneLoad = Promise.resolve();
-const loadScene = (i) => (sceneLoad = sceneLoad.catch(() => {}).then(async () => { if (ocean.world?.index === i) return; loading('Sounding the sea floor'); await new Promise((r) => setTimeout(r, 20)); await ocean.load(i, (p) => loading('Sounding the sea floor', p)); loading(null); }));
+const loadScene = (i) => (sceneLoad = sceneLoad.catch(() => {}).then(async () => { if (ocean.world?.index === i) return; loading(SOUNDING); await new Promise((r) => setTimeout(r, 20)); await ocean.load(i, (p) => loading(SOUNDING, p)); loading(null); }));
 function pickMap(i) { map = i; [...$('#maps').children].forEach((b, n) => b.setAttribute('aria-checked', n === i)); if (!game && !net.wanted) loadScene(i); }
 
 // ---- server messages ----------------------------------------------------------------

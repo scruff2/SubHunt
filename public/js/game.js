@@ -4,6 +4,8 @@ import { DT, MOTION as POSE, stepSub, sinkWreck, newSub, forward, wrapAngle } fr
 const DELAY = 0.13;                       // seconds of smoothing for things the server moves
 // A dying sub: seconds after the fatal hit, place along the hull in metres from the middle, and size of each blast.
 const DEATH = [[0.8, 7, 17], [1.7, -8, 20], [2.9, 1, 27], [3.3, 10, 15], [3.75, -9, 19]];
+// A ship going down: seconds after the last hit, place along the hull as a share of its half, and size of each explosion inside her.
+const SCUTTLE = [[1.6, 0.3, 20], [4.8, -0.3, 25], [9.5, 0.05, 18], [16, -0.15, 27], [24, 0.35, 17], [33, -0.4, 22]];
 const KINDS = ['destroyer', 'freighter'], MOST_HULKS = 5;
 const MOST_WRECKS = 20;                   // sunken practice targets kept on the sea floor; past this the oldest goes
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -14,7 +16,7 @@ export class Game {
     Object.assign(this, { ocean, net, slot, world: ocean.world, order: 1, seq: 0, owed: 0, history: new Map(), snaps: [], offset: null, lamp: true, wrecks: Array(4).fill(null), sunken: [], keys: new Set(), foes: new Map(), watch: null, target: null });
     this.view = { yaw: null, pitch: 0, dist: 40, dragYaw: 0, dragPitch: 0, homing: false, reach: 35 };
     this.sub = newSub(this.world.spawns[slot % 2]);      // only until the first snapshot says where we really are
-    this.prev = { ...this.sub }; this.shown = { ...this.sub }; this.phase = 'waiting'; this.teams = false; this.torpedoTrail = new Map(); this.hulks = []; this.ships = []; this.whales = []; this.reel = null; this.lastReel = null; this.tube = { yaw: 0, tilt: 0, power: 1.5 };
+    this.prev = { ...this.sub }; this.shown = { ...this.sub }; this.phase = 'waiting'; this.teams = false; this.torpedoTrail = new Map(); this.hulks = []; this.ships = []; this.whales = []; this.look = null; this.reel = null; this.lastReel = null; this.tube = { yaw: 0, tilt: 0, power: 1.5 };
   }
 
   get live() { return ['play', 'waiting', 'practice', 'roundEnd'].includes(this.phase) && !this.paused; }
@@ -48,13 +50,29 @@ export class Game {
   /** True while we are looking through the periscope. */
   get scoped() { return !!this.latest?.pv && !this.reel && !this.wrecks[this.slot]; }
 
-  /** A ship goes down: she settles by the bow or the stern, rolls, and comes to rest on the bottom. */
+  /** A ship we or a partner hit: shown for a while in the corner, as it is mostly too far off to see from here. */
+  onShipHit(e) { this.look = { ...e, speed: e.v, t: this.look?.id === e.id ? this.look.t : 0, left: 11 }; }
+  /** A ship goes down: she burns, settles slowly by the bow or the stern, slides under, and comes to rest on the bottom. */
   onShipSunk(e) {
-    this.hulks.push({ id: 'h' + e.id, kind: e.kind, x: e.x, y: 0, z: e.z, yaw: e.yaw, pitch: 0, roll: 0, speed: 0, t: 0, nose: Math.random() < 0.5 ? 1 : -1, list: Math.random() < 0.5 ? 1 : -1, floor: this.world.roofAt(e.x, e.z) + (e.kind === 'freighter' ? 6.5 : 4) }); if (this.hulks.length > MOST_HULKS) this.hulks.shift();
+    const at = this.ships.find((s) => s.id === e.id) ?? e, h = { id: 'h' + e.id, kind: e.kind, x: at.x, y: 0, z: at.z, yaw: at.yaw, pitch: 0, roll: 0, speed: e.v ?? 0, t: 0, blasts: 0, fires: [...(e.fires ?? [])], nose: (e.fires?.[0]?.[0] ?? 0) + Math.random() - 0.5 > 0 ? 1 : -1, list: e.side ?? 1, floor: -300 };
+    this.hulks.push(h); if (this.hulks.length > MOST_HULKS) this.hulks.shift();
+    if (e.by === this.slot || this.friend(e.by) || this.look?.id === e.id) this.look = { id: h.id, kind: e.kind, side: this.look?.id === e.id ? this.look.side : e.side ?? 1, t: this.look?.id === e.id ? this.look.t : 0, hulk: h, left: 75 };
+  }
+  /** What the corner picture shows: the ship last hit, from a little way off on the side that was hit. */
+  get lookout() {
+    const l = this.look; if (!l || this.scoped || this.reel || !this.latest) return null; const s = l.hulk ?? this.ships.find((q) => q.id === l.id) ?? l;
+    const a = s.yaw + l.side * (1.12 - l.t * 0.006), away = s.kind === 'destroyer' ? 98 : 116, x = s.x + Math.sin(a) * away, z = s.z + Math.cos(a) * away;
+    return { x, z, yaw: Math.atan2(s.x - x, s.z - z), tilt: 0.045, power: 1.5, high: 4, ships: l.hulk ? [] : [s], masts: [], sinking: l.hulk ? [s] : [], sunk: !!l.hulk, kind: s.kind };
   }
   founder(h, dt) {
-    if (h.y <= h.floor) return; h.t += dt; const down = Math.min(2.6, h.t * 0.16) * dt, near = Math.min(1, (h.y - h.floor) / 30), fx = this.ocean.effects; h.y = Math.max(h.floor, h.y - down);
-    h.pitch += (h.nose * 0.34 * near - h.pitch) * dt * 0.12; h.roll += (h.list * 0.5 - h.roll) * dt * 0.05; if (Math.hypot(h.x - this.eye.x, h.y - this.eye.y, h.z - this.eye.z) > 320) return;
+    if (h.y <= h.floor) return; h.t += dt; const half = h.kind === 'freighter' ? 45 : 38, fx = this.ocean.effects;
+    if (h.speed > 0.05 || h.floor < -290) { h.speed *= Math.exp(-0.3 * dt); h.x += Math.sin(h.yaw) * h.speed * dt; h.z += Math.cos(h.yaw) * h.speed * dt; h.floor = this.world.roofAt(h.x, h.z) + (h.kind === 'freighter' ? 6.5 : 4); }
+    // She settles for half a minute, then goes faster and faster, and her end rises as she slides under.
+    const down = Math.min(2.6, 0.07 + 1.1 * (h.t / 45) ** 3) * dt, tip = 0.1 + 0.42 * Math.max(0, Math.min(1, (h.t - 22) / 26)); h.y = Math.max(h.floor, h.y - down);
+    // One end reaches the bottom first, and then she comes down flat.
+    const most = Math.max(0, h.y - h.floor) / half; h.pitch += (h.nose * tip - h.pitch) * Math.min(1, dt * 0.16); h.pitch = Math.max(-most, Math.min(most, h.pitch)); h.roll += (h.list * 0.42 - h.roll) * Math.min(1, dt * 0.035);
+    for (; h.blasts < SCUTTLE.length && h.t >= SCUTTLE[h.blasts][0]; h.blasts++) { const [, o, s] = SCUTTLE[h.blasts], u = o * half; if (h.fires.length < 5) h.fires.push([Math.round(u), h.blasts % 2 ? -h.list : h.list]); if (h.y > -7) this.onBoom?.({ x: h.x + Math.sin(h.yaw) * u, y: Math.min(-1.6, h.y - 1.6), z: h.z + Math.cos(h.yaw) * u, s, glow: 0.5, inside: true }); }
+    if (Math.hypot(h.x - this.eye.x, h.y - this.eye.y, h.z - this.eye.z) > 320) return;
     for (let n = dt * 60; n > 0; n--) if (Math.random() < n) { const o = (Math.random() - 0.5) * 70; fx.bubbles(h.x + Math.sin(h.yaw) * o, h.y + 1, h.z + Math.cos(h.yaw) * o, 8, 8, 4, 1.3); } if (h.y === h.floor) for (const o of [-30, -10, 10, 30]) fx.silt(h.x + Math.sin(h.yaw) * o, h.y - 4, h.z + Math.cos(h.yaw) * o, 16, 10, 12);
   }
 
@@ -89,7 +107,7 @@ export class Game {
   }
   /** In practice a new target takes the old one's seat; the old one stays where it sank. */
   replaced(slot) { const w = this.wrecks[slot]; if (!w) return; this.wrecks[slot] = null; this.sunken.push(w); if (this.sunken.length > MOST_WRECKS) this.sunken.shift(); }
-  newRound() { this.wrecks.fill(null); this.sunken = []; this.hulks = []; this.lost = null; this.reel = this.lastReel = null; this.watch = null; this.radio = null; this.order = 1; this.view.yaw = null; this.history.clear(); }
+  newRound() { this.wrecks.fill(null); this.sunken = []; this.hulks = []; this.lost = null; this.reel = this.lastReel = null; this.watch = null; this.radio = null; this.order = 1; this.view.yaw = null; this.history.clear(); this.look = null; }
 
   update(dt) {
     const me = this.latest, alive = (me?.hull ?? 100) > 0;
@@ -105,6 +123,7 @@ export class Game {
     const O = this.ocean, own = this.wrecks[this.slot]; O.scope = null;
     // What is going on now stands still while an earlier moment is shown.
     if (!this.reel) { for (const w of [...this.wrecks, ...this.sunken]) if (w) this.sink(w, dt); for (const h of this.hulks) this.founder(h, dt); }
+    if (this.look) { const l = this.look; l.t += dt; l.left -= dt; if (!l.hulk) { l.x += Math.sin(l.yaw) * l.speed * dt; l.z += Math.cos(l.yaw) * l.speed * dt; } if (l.left < 0 || l.hulk?.y < -30) this.look = null; }
     if (this.reel) { this.drawReel(dt); if (this.reel) return; }
 
     // Everything the server moves is drawn slightly in the past, between two known states.
@@ -135,7 +154,7 @@ export class Game {
     for (const q of B.dc) if (Math.random() < dt * 26) O.effects.bubbles(q[1], q[2], q[3], 7, 2.4, 3, 0.45);
     // Whales, ships, depth charges and treasure.
     this.whales = (B.wh ?? []).map((q) => { const p = A.wh?.find((o) => o[0] === q[0]) ?? q; return { id: q[0], x: lerp(p[1], q[1], u), y: lerp(p[2], q[2], u), z: lerp(p[3], q[3], u), yaw: spin(p[4], q[4], u), pitch: lerp(p[5], q[5], u), speed: q[6], i: q[7] }; }); O.pod(this.whales, dt);
-    this.ships = (B.sh ?? []).map((q) => { const p = A.sh?.find((o) => o[0] === q[0]) ?? q; return { id: q[0], kind: KINDS[q[1]], x: lerp(p[2], q[2], u), y: 0, z: lerp(p[3], q[3], u), yaw: spin(p[4], q[4], u), speed: q[5], contact: q[6], ours: q[7] === 1 }; }); O.fleet([...this.ships.filter((h) => from(h) < 420), ...this.hulks], dt);
+    this.ships = (B.sh ?? []).map((q) => { const p = A.sh?.find((o) => o[0] === q[0]) ?? q; return { id: q[0], kind: KINDS[q[1]], x: lerp(p[2], q[2], u), y: 0, z: lerp(p[3], q[3], u), yaw: spin(p[4], q[4], u), speed: q[5], contact: q[6], ours: q[7] === 1, fires: q[8] }; }); O.fleet([...this.ships.filter((h) => from(h) < 420), ...this.hulks], dt);
     this.charges = (B.dch ?? []).map((q) => { const p = A.dch?.find((o) => o[0] === q[0]) ?? q, x = lerp(p[1], q[1], u), y = lerp(p[2], q[2], u), z = lerp(p[3], q[3], u), m = O.prop('d' + q[0], 'charge', x, y, z); m.rotation.set(O.time * 1.7 + q[0], q[0], O.time); if (Math.random() < dt * 20) O.effects.bubbles(x, y + 0.6, z, 2, 0.5, 0.8, 0.3); return { x, y, z }; }); O.sweepProps('charge');
     O.relics = (B.ar ?? []).filter((q) => q[4] === 0).map((q) => O.prop('r' + q[0], 'relic', q[1], q[2], q[3])); O.sweepProps('relic');
     if (B.ms?.lost && !this.lost) { const [x, y, z, yaw] = B.ms.lost; this.lost = { slot: 3, x, y, z, yaw, pitch: 0.04, yr: 0.25, speed: 0, v: [0, 0, 0], t: 400, blasts: 9, touched: true, sinking: false }; } if (this.lost && Math.random() < dt * 3) O.effects.bubbles(this.lost.x, this.lost.y + 3, this.lost.z, 6, 2, 2, 0.6);

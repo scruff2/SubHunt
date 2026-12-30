@@ -110,6 +110,14 @@ export class Pipeline {
     const r = this.renderer; this.frame++; r.autoClear = true; camera.updateMatrixWorld(); r.setRenderTarget(this.scene); r.clear(); r.render(scene, camera);
     this.copy.material.uniforms.uScene.value = this.scene.texture; r.setRenderTarget(this.out); this.copy.render(r); this.develop(exposure, hurt, dt);
   }
+  /** Draws a small picture of a scene in the air over part of the screen; `box` is in page pixels. */
+  inset(scene, camera, box, exposure) {
+    const r = this.renderer, k = this.scene.width / innerWidth, w = Math.max(2, Math.round(box.wide * k)), h = Math.max(2, Math.round(box.tall * k));
+    if (this.small?.width !== w || this.small.height !== h) { this.small?.dispose(); this.small = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, samples: Math.max(2, this.q.samples) }); }
+    camera.updateMatrixWorld(); r.autoClear = true; r.setRenderTarget(this.small); r.clear(); r.render(scene, camera);
+    const f = this.finish.material.uniforms, x = Math.round(box.left * k), y = this.scene.height - Math.round(box.top * k) - h; f.uImage.value = this.small.texture; f.uTexel.value.set(1 / w, 1 / h); f.uExposure.value = exposure; f.uHurt.value = 0;
+    r.setRenderTarget(null); r.autoClear = false; r.setViewport(x, y, w, h); r.setScissor(x, y, w, h); r.setScissorTest(true); this.finish.render(r); r.setScissorTest(false); r.setViewport(0, 0, this.scene.width, this.scene.height); r.autoClear = true; f.uTexel.value.set(1 / this.scene.width, 1 / this.scene.height);
+  }
   render(world3d, camera, { exposure = 1, hurt = 0, dt = 0.016 } = {}) {
     const r = this.renderer; this.frame++; r.autoClear = true;
     camera.updateMatrixWorld(); this.effects.uniforms.uCamPos.value.copy(camera.position); this.effects.uniforms.uNearFar.value.set(camera.near, camera.far);

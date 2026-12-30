@@ -94,3 +94,12 @@ test('whales, ships, treasure, the periscope and the replay all reach the pictur
     let boom = 0; game.onBoom = () => boom++; assert.equal(game.scoped, false); await play(2); assert.equal(boom, 1); assert.ok(game.reel); await play(4); assert.equal(game.reel, null, 'and then the game is back'); assert.ok(b.hull > 0);
   } finally { performance.now = clock; }
 });
+
+test('a ship that is hit is shown burning, and takes about a minute to go down', () => {
+  const world = new World(0), nothing = () => {}, ocean = { world, effects: { list: [], bubbles: nothing, silt: nothing } }, game = new Game(ocean, { send: nothing }, 0), deep = [...Array(200)].map((_, i) => ({ x: (i % 20) * 90 - 900, z: Math.floor(i / 20) * 180 - 900 })).sort((a, b) => world.roofAt(a.x, a.z) - world.roofAt(b.x, b.z))[0];
+  Object.defineProperty(game, 'latest', { value: { c: [] } }); const e = { id: 4, kind: 'destroyer', ...deep, yaw: 0.4, v: 7, side: 1, fires: [[10, 1]], by: 0 }, booms = []; game.onBoom = (b) => booms.push(b);
+  assert.equal(game.lookout, null); game.onShipHit(e); assert.equal(game.lookout.sunk, false); assert.equal(game.lookout.ships[0].fires.length, 1); game.onShipSunk(e); assert.ok(game.lookout.sunk);
+  const [h] = game.hulks, at = {}; for (let t = 0; t < 170 * 30; t++) { game.founder(h, 1 / 30); if (t % 300 === 0) at[t / 30] = h.y; assert.ok(Number.isFinite(h.y + h.x + h.pitch + h.roll)); if (h.y > h.floor) assert.ok(h.y - Math.abs(Math.sin(h.pitch)) * 38 > h.floor - 6, 'neither end goes through the bottom'); }
+  assert.ok(at[20] > -4, `${at[20]} m after 20 s`); assert.ok(at[40] > -14, `${at[40]} m after 40 s`); assert.ok(at[60] < -26, `${at[60]} m after a minute`); assert.equal(h.y, h.floor); assert.ok(booms.length >= 5 && booms.every((b) => b.y < 0)); assert.ok(h.fires.length > 2, 'the fire spreads');
+  game.slot = 1; game.look = null; game.onShipSunk({ ...e, id: 5 }); assert.equal(game.lookout, null, 'someone else sank her');
+});

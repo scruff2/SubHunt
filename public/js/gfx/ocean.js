@@ -100,6 +100,12 @@ export class Ocean {
   /** The hour and the weather, as chosen for the game. */
   setSky(time, weather) { setSky(time, weather); this.sun.position.copy(SUN_DIR).multiplyScalar(100); }
 
+  /** Gets the view above the waves ready beforehand, so that the first look at it doesn't hold up the game. */
+  prepareAbove() {
+    if (this.above) return; const a = (this.above = new Above(this.tex)), at = { x: 0, z: 0, yaw: 0, ships: ['destroyer', 'freighter'].map((kind, i) => ({ id: 'first ' + kind, kind, x: 0, z: 100 + i * 90, yaw: 1, speed: 5, fires: [[0, 1]] })), masts: [], wide: 16, tall: 9 };
+    a.update(0.03, { ...at, blasts: [{ x: 0, y: -3, z: 100, k: 1 }] }); this.pipeline.inset(a.scene, a.camera, { left: 0, top: 0, wide: 32, tall: 18 }, 1);
+  }
+
   /** Shows the whales in sight, and hides the rest. */
   pod(list, dt) { this.whales.forEach((w, i) => { const at = list.find((q) => q.i === i); if (at) w.place(at, dt); else w.group.visible = false; }); }
 
@@ -107,7 +113,10 @@ export class Ocean {
   fleet(list, dt) {
     for (const s of list) {
       let m = this.hulls.get(s.id); if (!m) { m = new ShipModel(this.tex, s.kind); this.hulls.set(s.id, m); this.scene.add(m.mesh); } m.mesh.position.set(s.x, s.y ?? 0, s.z); m.mesh.rotation.set(s.pitch ?? 0, s.yaw, s.roll ?? 0);
-      const v = Math.abs(s.speed ?? 0), half = s.kind === 'destroyer' ? 35 : 41, f = [Math.sin(s.yaw), Math.cos(s.yaw)]; if (v > 1 && Math.random() < dt * 24) this.effects.bubbles(s.x - f[0] * half, -2.6, s.z - f[1] * half, 7, 5, 2.4, 0.5, -f[0] * 2, -1, -f[1] * 2);
+      const v = Math.abs(s.speed ?? 0), half = s.kind === 'destroyer' ? 35 : 41, f = [Math.sin(s.yaw), Math.cos(s.yaw)];
+      // From below, a fire is a flicker through the surface, and water pours into the hole beneath it.
+      if ((s.y ?? 0) > -3) for (const [o, side] of s.fires ?? []) { const x = s.x + f[0] * o + f[1] * side * 5, z = s.z + f[1] * o - f[0] * side * 5; if (Math.random() < dt * 9) this.effects.emit({ kind: 2, x: x + Math.random() * 5 - 2.5, y: -0.9, z: z + Math.random() * 5 - 2.5, vx: 0, vy: 0, vz: 0, rise: 0, size: 5 + Math.random() * 6, grow: 3, life: 0.35 + Math.random() * 0.4, a: 0.28, r: 4, g: 1.6, b: 0.4 }); if (Math.random() < dt * 16) this.effects.bubbles(x, -2.4, z, 5, 2.5, 3, 0.8); }
+      if (v > 1 && Math.random() < dt * 24) this.effects.bubbles(s.x - f[0] * half, -2.6, s.z - f[1] * half, 7, 5, 2.4, 0.5, -f[0] * 2, -1, -f[1] * 2);
     }
     for (const [id, m] of this.hulls) if (!list.some((s) => s.id === id)) { m.mesh.removeFromParent(); this.hulls.delete(id); }
   }
@@ -121,8 +130,8 @@ export class Ocean {
   clearProps() { for (const p of this.props.values()) p.removeFromParent(); this.props.clear(); }
 
   flash(x, y, z, power, color, fade = 3) { const f = this.flashes.slice(0, 3).reduce((a, b) => (a.power < b.power ? a : b)); f.l.position.set(x, y, z); f.l.color.set(...color); f.power = power; f.fade = fade; }
-  explosion(x, y, z, size, glow = 1) {
-    const k = size / 27; this.effects.explosion(x, y, z, k, glow); this.flash(x, y, z, 26000 * k * glow, [1, 0.62, 0.3], 4.5);
+  explosion(x, y, z, size, glow = 1, inside = false) {
+    const k = size / 27; (this.blasts ??= []).push({ x, y, z, k, inside, at: this.time }); this.effects.explosion(x, y, z, k, glow); this.flash(x, y, z, 26000 * k * glow, [1, 0.62, 0.3], 4.5);
     const d = this.camera.position.distanceTo({ x, y, z }); this.shake = Math.max(this.shake, 2.6 * k * Math.exp(-d / 85));
   }
   ping(slot, own, x, y, z) { U.uPing.value[slot].set(x, y, z, 0); U.uPingCol.value[slot].set(...(own ? [0.3, 1, 0.75] : [1, 0.4, 0.16])); }
@@ -170,7 +179,9 @@ export class Ocean {
     this.life.update(dt);
     const sky = this.world ? this.world.skyAt(cam.x, cam.y, cam.z) : 1; this.sky += (sky - this.sky) * Math.min(1, dt * 1.2);
     const light = Math.exp(0.0085 * cam.y) * (0.3 + 0.7 * this.sky), exposure = 1.6 / (0.27 + light) * MAST_LOOK.eye;
-    if (this.scope) { const a = (this.above ??= new Above(this.tex)); a.update(dt, this.scope); this.pipeline.timed(() => this.pipeline.renderAir(a.scene, a.camera, { exposure: 1.15 * MAST_LOOK.exposure, hurt, dt })); return; }
-    this.pipeline.timed(() => this.pipeline.render(this.scene, this.camera, { exposure, hurt, dt }));
+    const up = this.scope ?? this.lookout, bright = 1.15 * MAST_LOOK.exposure, blasts = (this.blasts ?? []).filter((b) => this.time - b.at < 0.6); this.blasts = this.scope || this.lookout ? [] : blasts; // kept for a picture about to open
+    if (up) { const a = (this.above ??= new Above(this.tex)); a.update(dt, { ...up, blasts, fresh: this.time - (this.aired ?? -9) > 1 || this.wasUp !== !!this.scope }); this.aired = this.time; this.wasUp = !!this.scope; }
+    if (this.scope) { this.pipeline.timed(() => this.pipeline.renderAir(this.above.scene, this.above.camera, { exposure: bright, hurt, dt })); return; }
+    this.pipeline.timed(() => { this.pipeline.render(this.scene, this.camera, { exposure, hurt, dt }); if (this.lookout) this.pipeline.inset(this.above.scene, this.above.camera, this.lookout, bright); });
   }
 }

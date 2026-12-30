@@ -59,7 +59,7 @@ const net = new Net({
 /** Puts us in our submarine, once the sea is ready. */
 function board(m) {
   if (game?.net === net && game.slot === m.slot && game.world === ocean.world) return;
-  game = new Game(ocean, net, m.slot); game.onBoom = (b) => onEvent({ e: 'boom', ...b }); game.gale = m.opt?.weather === 'storm'; ocean.setSky(m.opt?.time, m.opt?.weather); net.send({ t: 'lamp', on: true }); game.onSettle = (w) => sound.settle(Math.hypot(w.x - game.eye.x, w.y - game.eye.y, w.z - game.eye.z), w === game.wrecks[game.slot] ? 0 : game.side(w.x, w.z)); contacts.clear(); document.body.className = 'playing'; $('#hud').hidden = false; $('#menuError').textContent = ''; $('#create').disabled = $('#solo').disabled = false;
+  game = new Game(ocean, net, m.slot); game.onBoom = (b) => onEvent({ e: 'boom', ...b }); game.gale = m.opt?.weather === 'storm'; ocean.setSky(m.opt?.time, m.opt?.weather); if (m.mission || (m.opt?.ships ?? 'none') !== 'none') ocean.prepareAbove(); net.send({ t: 'lamp', on: true }); game.onSettle = (w) => sound.settle(Math.hypot(w.x - game.eye.x, w.y - game.eye.y, w.z - game.eye.z), w === game.wrecks[game.slot] ? 0 : game.side(w.x, w.z)); contacts.clear(); document.body.className = 'playing'; $('#hud').hidden = false; $('#menuError').textContent = ''; $('#create').disabled = $('#solo').disabled = false;
   $('#howJoin').replaceChildren(document.createElement('span'), ...(m.password ? [' The password is ', Object.assign(document.createElement('strong'), { textContent: m.password }), '; the link works without it.'] : [])); history.replaceState(null, '', `?room=${m.code}`); hud.timed = []; hud.held.clear(); if (room) onRoom(room); document.activeElement?.blur();
 }
 
@@ -117,7 +117,7 @@ const reach = (d) => 'r' + Math.max(50, Math.min(600, Math.round(d / 50) * 50));
 function onEvent(e) {
   const s = game.shown, ear = game.eye, near = (o) => Math.hypot(o.x - ear.x, o.y - ear.y, o.z - ear.z), crowd = room?.seats > 2, named = (n) => room?.players[n]?.name ?? 'Someone', side = (o) => game.side(o.x, o.z);
   switch (e.e) {
-    case 'boom': ocean.explosion(e.x, e.y, e.z, e.s, e.glow); sound.boom(near(e), near(e) > 15 ? side(e) : 0); break;
+    case 'boom': ocean.explosion(e.x, e.y, e.z, e.s, e.glow, e.inside); sound.boom(near(e), near(e) > 15 ? side(e) : 0); break;
     case 'launch': { sound.launch(); const f = forward(s.yaw, s.pitch); ocean.effects.bubbles(s.x + f[0] * 15, s.y + f[1] * 15, s.z + f[2] * 15, 90, 2, 9, 0.6); break; }
     case 'incoming': hud.say('Torpedo launch heard', 'bad', 2.5); sound.alarm(); break;
     case 'ping': ocean.ping(e.own ? 0 : 1, e.own, e.x, e.y, e.z); sound.ping(e.own, e.own ? 0 : side(e)); if (!e.own) hud.say(e.ship ? 'Destroyer pinging: it is looking for submarines' : 'Enemy ping: they are looking for you', 'bad'); break;
@@ -153,6 +153,7 @@ function onEvent(e) {
     case 'fish': ocean.life.startle(e.i); if (e.b !== undefined) { sound.shoal(game.sideOf(e.b)); hud.say(`Fish startled, bearing ${bearing(e.b)}: something passed them`, '', 5); } break;
     case 'scope': sound.scope(!!e.up); if (e.up) hud.say('Periscope up. Drag to turn it, wheel to zoom', '', 4); else if (e.why) hud.say(`Periscope lowered: too ${e.why}`, '', 3); break;
     case 'charges': { const d = Math.hypot(e.x - s.x, e.z - s.z); sound.splash(d, side(e)); hud.say(d < 90 ? 'Depth charges overhead!' : `Depth charges dropped, bearing ${bearing(Math.atan2(e.x - s.x, e.z - s.z))}`, d < 90 ? 'bad' : '', 4); break; }
+    case 'shiphit': game.onShipHit(e); hud.say(`${e.kind === 'destroyer' ? 'Destroyer' : 'Freighter'} hit and on fire`, 'good', 4); break;
     case 'shipsunk': game.onShipSunk(e); sound.sinking(Math.hypot(e.x - ear.x, ear.y, e.z - ear.z), side(e)); hud.say(`${e.kind === 'destroyer' ? 'Destroyer' : 'Freighter'} sunk${e.by === null ? '' : e.by === game.slot ? ' by you' : ` by ${named(e.by)}`}`, e.by === game.slot || game.friend(e.by) ? 'good' : '', 5); break;
     case 'taken': if (e.slot === game.slot) { sound.treasure(); hud.say('Artifact aboard. Take it home', 'good', 5); } else hud.say(`${named(e.slot)} picked up an artifact`, game.friend(e.slot) ? 'good' : 'bad', 5); break;
     case 'banked': if (e.slot === game.slot || game.friend(e.slot)) sound.treasure(); hud.say(e.slot === game.slot ? 'Artifact safely home' : `${named(e.slot)} brought an artifact home`, e.slot === game.slot || game.friend(e.slot) ? 'good' : 'bad', 5); break;
@@ -169,7 +170,7 @@ function tellSunk(e, named) {
 }
 
 function toMenu() {
-  game = null; room = null; sound.hush(); document.body.className = 'menu'; refreshGames(); for (const id of ['#hud', '#lobby', '#practice', '#result', '#chart']) $(id).hidden = true; hud.banner(null); $('#pause').close(); document.body.classList.remove('ghost'); for (let n = 0; n < 4; n++) ocean.sub(n, null, 0); ocean.sunken([], 0); ocean.pod([], 0); ocean.fleet([], 0); ocean.scope = null; ocean.relics = []; ocean.setSky(); document.body.classList.remove('scoped', 'replay', 'dark'); for (const k of ['torpedo', 'mine', 'charge', 'relic']) ocean.sweepProps(k); sound.frame(null, 1);
+  game = null; room = null; sound.hush(); document.body.className = 'menu'; refreshGames(); for (const id of ['#hud', '#lobby', '#practice', '#result', '#chart']) $(id).hidden = true; hud.banner(null); $('#pause').close(); document.body.classList.remove('ghost'); for (let n = 0; n < 4; n++) ocean.sub(n, null, 0); ocean.sunken([], 0); ocean.pod([], 0); ocean.fleet([], 0); ocean.scope = null; ocean.lookout = hud.picture(null); ocean.relics = []; ocean.setSky(); document.body.classList.remove('scoped', 'replay', 'dark'); for (const k of ['torpedo', 'mine', 'charge', 'relic']) ocean.sweepProps(k); sound.frame(null, 1);
 }
 
 // ---- menus ---------------------------------------------------------------------------
@@ -267,7 +268,7 @@ let last = performance.now();
 function frame(now) {
   requestAnimationFrame(frame); const ms = now - last, dt = Math.min(0.1, ms / 1000); last = now; if (!ocean.world) return;
   if (game && game.world === ocean.world) {
-    game.update(dt); if (game.latest) { hud.update(game, ocean.camera); if (!$('#chart').hidden) hud.chart(game); }
+    game.update(dt); ocean.lookout = hud.picture(game.lookout); if (game.latest) { hud.update(game, ocean.camera); if (!$('#chart').hidden) hud.chart(game); }
     const m = game.latest, s = game.shown; sound.frame(game.heard(), dt); if (hud.danger && (beep -= dt) < 0) { sound.alarm(); beep = Math.max(0.28, Math.min(1.2, hud.danger / 170)); }
     // The hull starts to complain at 110 m, and more often the deeper she goes.
     // A battered one does so anywhere.

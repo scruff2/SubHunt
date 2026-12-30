@@ -9,6 +9,7 @@ const KIND = {
   destroyer: { hull: 95, noise: 0.72, cruise: 7, chase: 11.5, turn: 0.1, letter: 'D' },
   freighter: { hull: 78, noise: 0.8, cruise: 5, chase: 5, turn: 0.05, letter: 'M' },
 };
+const MOST_FIRES = 4;
 const CLEAR = -15;              // ships keep to water with nothing above this under them
 const GRID = 50, SIDE = Math.floor((LIMIT * 2) / GRID);
 
@@ -62,7 +63,7 @@ export class Fleet {
 
   add(kind, at, extra) {
     const K = KIND[kind], { room } = this, id = room.nextId++;
-    this.ships.push({ id, kind, x: at.x, y: -2.5, z: at.z, yaw: at.yaw, pitch: 0, speed: K.cruise, hull: K.hull, contactId: K.letter + (10 + (id * 37) % 90), pinged: 0, fix: null, ping: 6 + room.random() * 6, racks: 0, wait: 0, goal: null, ...extra });
+    this.ships.push({ id, kind, x: at.x, y: -2.5, z: at.z, yaw: at.yaw, pitch: 0, speed: K.cruise, hull: K.hull, contactId: K.letter + (10 + (id * 37) % 90), pinged: 0, fires: [], fix: null, ping: 6 + room.random() * 6, racks: 0, wait: 0, goal: null, ...extra });
   }
 
   /** Whether ships are on the same side as the captain in this seat. */
@@ -153,10 +154,15 @@ export class Fleet {
     const { room } = this, by = room.players[owner]; let struck = false; if (owner === null) return false;
     for (const s of this.prey(owner)) {
       const d = room.lineGap(at, s, HULLS[s.kind].half) - HULLS[s.kind].beam / 2; if (s.dead || d > blast) continue;
-      const dealt = Math.min(s.hull, damage * clamp(1.25 - Math.max(0, d) / blast, 0, 1)); s.hull -= dealt; struck = true; if (by) { by.stats.damage += Math.round(dealt); by.stats.hits++; room.tell(by, { t: 'ev', e: 'scored' }); }
+      const dealt = Math.min(s.hull, damage * clamp(1.25 - Math.max(0, d) / blast, 0, 1)); s.hull -= dealt; struck = true;
+      // Where she was hit she burns: metres from the middle towards the bow, and the side.
+      const dx = at.x - s.x, dz = at.z - s.z, half = HULLS[s.kind].half * 0.8, along = Math.round(clamp(dx * Math.sin(s.yaw) + dz * Math.cos(s.yaw), -half, half)), port = dx * Math.cos(s.yaw) - dz * Math.sin(s.yaw) >= 0 ? 1 : -1; if (dealt > 6 && s.fires.length < MOST_FIRES && !s.fires.some(([o]) => Math.abs(o - along) < 5)) s.fires.push([along, port]); if (by) { by.stats.damage += Math.round(dealt); by.stats.hits++; room.tell(by, { t: 'ev', e: 'scored' }); }
+      const state = { id: s.id, kind: s.kind, x: Math.round(s.x), z: Math.round(s.z), yaw: Math.round(s.yaw * 100) / 100, v: Math.round(s.speed * 10) / 10, fires: s.fires };
+      // Whoever hit her, and their partners, get a look at her.
+      if (s.hull > 0 && by && dealt > 6) for (const p of room.here) if (room.side(p.slot) === room.side(by.slot)) room.tell(p, { t: 'ev', e: 'shiphit', side: port, ...state });
       if (s.hull > 0) { if (s.kind === 'destroyer' && by) s.fix = { x: at.x, y: by.sub.y, z: at.z, t: room.time, vx: 0, vz: 0 }; continue; }
       s.dead = true; if (s.kind === 'freighter') this.sunk++; if (by) { by.stats.ships++; by.ships++; }
-      room.event({ e: 'shipsunk', id: s.id, kind: s.kind, x: Math.round(s.x), z: Math.round(s.z), yaw: Math.round(s.yaw * 100) / 100, by: by?.slot ?? null });
+      room.event({ e: 'shipsunk', side: port, ...state, by: by?.slot ?? null });
     }
     return struck;
   }

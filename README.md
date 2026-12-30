@@ -31,7 +31,7 @@ watches the rest. The first to win two rounds takes the match.
 | --- | --- |
 | Game | All against all, two against two, or a treasure hunt: bring artifacts home from the wrecks |
 | Computer captains | Fill the empty seats |
-| Surface ships | A destroyer that hunts everyone with depth charges, or an escorted convoy to sink |
+| Surface ships | A destroyer that hunts everyone with depth charges, or an escorted convoy to sink. Hit one and a small picture shows her burn, and go down over about a minute |
 | Time and weather | Day, dusk or night; calm or storm |
 
 Things to know at sea: currents run through the trenches and canals; whales look like submarines on sonar; hard hits cause leaks, jam

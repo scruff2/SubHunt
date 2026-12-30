@@ -114,3 +114,10 @@ test('the last shot is filmed, and shown only when the round is over', async () 
   const [r] = d.events(1, 'replay'); assert.equal(r.slot, 1); assert.equal(r.by, 0); assert.ok(r.frames.length > 20); assert.ok(r.frames[0][2].some((t) => t[0] === r.id)); assert.ok(JSON.stringify(r).length < 60000); assert.ok(d.room.timer > 3, 'and there is time to watch it'); assert.equal(d.p[0].stats.sunk, 1); assert.ok(d.p[0].stats.longest > 60);
   assert.equal(HULLS.destroyer.half, 38);
 });
+
+test('a ship that is hit burns where it was hit, and only the side that hit her is shown it', async () => {
+  const d = game(2, 2, { ships: 'destroyer' }); await run(d.room, 4.2); calm(d); const [s] = d.room.fleet.ships; d.room.fleet.hunt = () => { s.want = { yaw: s.yaw, speed: 0 }; }; s.speed = 0; put(d.p[1], 900); d.p[0].sub = newSub({ x: s.x + 100, y: -40, z: s.z, yaw: 0 });
+  const f = [Math.sin(s.yaw), Math.cos(s.yaw)], hit = (o, side) => d.room.explode({ x: s.x + f[0] * o + f[1] * side * 5, y: -3, z: s.z + f[1] * o - f[0] * side * 5 }, 27, 30, 0);
+  hit(20, 1); await run(d.room, 0.2); const [e] = d.events(0, 'shiphit'); assert.deepEqual(e.fires, [[20, 1]]); assert.equal(e.side, 1); assert.equal(d.events(1, 'shiphit').length, 0); assert.deepEqual(d.last(0).sh[0][8], [[20, 1]]);
+  hit(-15, -1); hit(-15, -1); hit(-15, -1); await run(d.room, 0.2); const [sunk] = d.events(1, 'shipsunk'); assert.equal(sunk.by, 0); assert.deepEqual(sunk.fires, [[20, 1], [-15, -1]]);
+});

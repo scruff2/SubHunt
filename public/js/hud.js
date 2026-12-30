@@ -28,6 +28,12 @@ export class Hud {
     if (key === this.alertKey) return; this.alertKey = key; $('#alerts').replaceChildren(...all.map((a) => Object.assign(document.createElement('div'), { textContent: a.text, className: a.kind })));
   }
 
+  /** The corner picture of a ship that was hit: returns where on the page it goes. */
+  picture(view) {
+    const box = $('#lookout'), text = !view ? '' : `${view.kind === 'destroyer' ? 'Destroyer' : 'Freighter'} ${view.sunk ? 'going down' : 'hit and burning'}`; if (box.hidden !== !view) box.hidden = !view; if (!view) return null;
+    if (this.seen !== text) { this.seen = text; $('#lookout figcaption').textContent = text; } const r = $('#lookout div').getBoundingClientRect(); return { ...view, left: r.left, top: r.top, wide: r.width, tall: r.height };
+  }
+
   // ---- every frame ------------------------------------------------------------
   update(game, camera) {
     const m = game.latest; if (!m) return; const s = game.shown, w = game.world;

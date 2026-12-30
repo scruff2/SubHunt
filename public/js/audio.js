@@ -24,6 +24,7 @@ export class Sound {
     const swell = node('Oscillator', { frequency: 0.11 }); swell.connect(node('Gain', { gain: 0.02 })).connect(this.sea.g.gain); swell.start();
     this.motor = node('Gain', { gain: 0 }); this.tract = node('BiquadFilter', { frequency: 500 }); this.motor.connect(this.tract).connect(this.bed);
     this.hum = [1, 1.503, 2.01, 6.02].map((k) => { const o = node('Oscillator', { frequency: 34 * k }); o.type = 'sawtooth'; o.connect(node('Gain', { gain: k > 5 ? 0.1 : 0.3 / k })).connect(this.motor); o.start(); return { o, k }; });
+    this.leak = this.loop('highpass', 2100, 0.6); this.storm = this.loop('lowpass', 260, 0.5); this.rain = this.loop('highpass', 3800, 0.4);
     this.screw = this.propeller(720); this.enemy = this.propeller(900);
     this.fish = [0, 1, 2].map(() => {   // torpedo motors
       const g = node('Gain', { gain: 0 }), pan = node('StereoPanner'), os = [1, 1.51, 2.98].map((k, i) => { const o = node('Oscillator', { frequency: 620 * k }); o.type = 'sawtooth'; o.connect(node('Gain', { gain: [0.4, 0.25, 0.12][i] })).connect(g); o.start(); return { o, k }; });
@@ -55,8 +56,10 @@ export class Sound {
     set(this.screw.g.gain, turn * (0.03 + v * 0.42)); set(this.screw.beat.frequency, 0.8 + v * 6.5); set(this.flow.g.gain, v * v * 0.3); set(this.flow.f.frequency, 450 + v * 700);
     // Tanks: air hisses when she blows them to rise, water rumbles in when she floods them to dive.
     set(this.valve.g.gain, !s?.valve ? 0 : s.valve > 0 ? 0.03 : 0.06, s?.valve ? 0.25 : 0.4); if (s?.valve) set(this.valve.f.frequency, s.valve > 0 ? 2300 : 750);
+    // Water spurting in; and in a storm, the seas overhead, fading as she goes deeper.
+    set(this.leak.g.gain, s?.leak ? 0.045 + 0.03 * Math.random() : 0, 0.12); const gale = s?.gale ? Math.exp((s.up ?? -40) / 45) : 0; set(this.storm.g.gain, gale * (0.5 + 0.35 * Math.sin(t * 0.9) * Math.sin(t * 0.37)), 0.5); set(this.rain.g.gain, gale * gale * 0.07, 0.4);
     // Below 1 she was found by ping, not by ear.
-    const c = s?.contact?.q >= 1 ? s.contact : null; set(this.enemy.g.gain, c ? clamp((c.q - 0.75) * 0.34, 0.13, 0.75) * c.turn : 0, 0.4); if (c) { set(this.enemy.pan.pan, c.pan); set(this.enemy.beat.frequency, 2.6 + c.q); }
+    const c = s?.contact?.q >= 1 ? s.contact : null; set(this.enemy.g.gain, c ? clamp((c.q - 0.75) * 0.34, 0.13, 0.75) * c.turn : 0, 0.4); if (c) { set(this.enemy.pan.pan, c.pan); set(this.enemy.beat.frequency, s.warship ? 7 : 2.6 + c.q); }
     this.fish.forEach((f, i) => { const q = s?.torpedoes[i]; set(f.g.gain, q ? 0.42 * Math.exp(-q.d / 130) * (q.mine ? 0.7 : 1.3) : 0, 0.08); if (q) { set(f.pan.pan, q.pan, 0.08); for (const o of f.os) set(o.o.frequency, 620 * o.k * q.pitch, 0.08); } });
     if (!s) return;
     // Snapping shrimp crackle around coral, and now and then something large calls far off.
@@ -128,5 +131,14 @@ export class Sound {
   decoy() { this.burst(3200, 1100, 1.8, 0.24, { type: 'bandpass', attack: 0.05 }); this.gurgle(40, 2.2, 0.08); }
   sinking(distance, pan = 0) { const k = Math.exp(-distance / 300); this.gurgle(110, 8, 0.07 + 0.12 * k, { delay: 0.4, pan }); this.burst(900, 320, 7, 0.08 + 0.2 * k, { type: 'bandpass', delay: 0.8, pan, attack: 1.5 }); for (const delay of [1.2, 4.4, 6.3, 8.5]) this.groan(0.1 + 0.3 * k, { delay, pan, dur: 2.2, pitch: rnd(0.65, 1) }); }
   settle(distance, pan = 0) { const k = Math.exp(-distance / 260); this.burst(700, 130, 1.6, 0.15 + 0.5 * k, { pan }); this.tone(105, 40, 0.8, 0.1 + 0.4 * k, { grit: true, pan }); this.groan(0.08 + 0.2 * k, { delay: 0.3, pan }); }
+  /** A pipe lets go, the steering gear jams, or the electrics spit. */
+  damage(kind) { if (kind === 'leak') { this.burst(4200, 1600, 1.6, 0.4, { type: 'highpass', echo: 0.2 }); this.gurgle(26, 1.5, 0.09); } else if (kind === 'jam') { this.clunk(0.6); this.groan(0.32, { delay: 0.1, dur: 1.4, pitch: 1.5 }); } else for (let i = 0; i < 9; i++) this.burst(rnd(3000, 7000), 1500, 0.04, rnd(0.1, 0.3), { type: 'bandpass', q: 1.5, delay: rnd(0, 0.9) ** 1.4, echo: 0.1 }); }
+  mended() { this.clunk(0.28); this.tone(520, 520, 0.12, 0.14, { delay: 0.25, echo: 0.2 }); this.tone(780, 780, 0.16, 0.13, { delay: 0.38, echo: 0.2 }); }
+  /** Someone knocking on a hull, three slow and three quick. */
+  tapping(level, pan) { [0, 0.55, 1.1, 1.75, 2, 2.25].forEach((delay) => { for (const f of [410, 987, 1630]) this.tone(f, f * 0.98, 0.28, level * 0.3, { type: 'triangle', echo: 1.1, delay, pan }); this.burst(2400, 900, 0.05, level * 0.5, { delay, pan, echo: 0.6 }); }); }
+  splash(distance, pan) { const k = Math.exp(-distance / 260); this.burst(1500, 420, 0.5, 0.1 + 0.4 * k, { pan, echo: 0.4 }); this.gurgle(14, 1.1, 0.03 + 0.09 * k, { pan, delay: 0.1 }); }
+  shoal(pan) { for (let i = 0; i < 7; i++) this.burst(rnd(900, 1900), 700, 0.09, 0.11, { type: 'bandpass', q: 1, delay: i * 0.055 + rnd(0, 0.03), pan, echo: 0.3 }); }
+  scope(up) { this.tone(up ? 160 : 230, up ? 230 : 160, 0.8, 0.13, { type: 'triangle', echo: 0.15, attack: 0.08 }); this.clunk(0.2, { delay: 0.8 }); }
+  treasure() { [660, 880, 1108, 1320].forEach((f, i) => this.tone(f, f, 0.5, 0.12, { delay: i * 0.09, echo: 0.8 })); }
   whale() { const f = rnd(260, 380), pan = rnd(-0.8, 0.8); this.tone(f, f * 1.5, 1.8, 0.035, { echo: 2.2, attack: 0.7, pan }); this.tone(f * 1.45, f * 0.8, 2.4, 0.03, { echo: 2.2, attack: 0.8, delay: 2.1, pan }); }
 }

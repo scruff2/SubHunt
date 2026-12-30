@@ -1,12 +1,15 @@
 // Instruments: compass, sonar scope, gauges, alerts and the chart.
-import { ORDERS, RULES, settledYaw, stoppingDistance, forward, mastBlock } from '../shared/sim.js';
+import { TREASURE, MISSIONS } from '../shared/options.js';
+import { ORDERS, RULES, HULLS, settledYaw, stoppingDistance, forward, mastBlock } from '../shared/sim.js';
 import { HALF, LIMIT, CRUSH } from '../shared/world.js';
 import { lengthOf } from '../shared/ships.js';
 
 const $ = (s) => document.querySelector(s);
 const FACE = 'Bahnschrift, "DIN Alternate", "Roboto Condensed", sans-serif';
 export const deg = (yaw) => ((-yaw * 180) / Math.PI % 360 + 360) % 360;       // compass bearing from a world angle
-const RANGE = 300, GRID = 96;
+const RANGE = 300, GRID = 96, POINTS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
+export const point = (yaw) => POINTS[Math.round(deg(yaw) / 45) % 8];
+const DAMAGE = [['Leak', 'leak'], ['Rudder jammed', 'jam'], ['Electrics out', 'power']];
 
 export class Hud {
   constructor() {
@@ -28,7 +31,10 @@ export class Hud {
   // ---- every frame ------------------------------------------------------------
   update(game, camera) {
     const m = game.latest; if (!m) return; const s = game.shown, w = game.world;
-    document.body.classList.toggle('ghost', game.ghost); this.placeMarks(game, m, camera);
+    document.body.classList.toggle('ghost', game.ghost); document.body.classList.toggle('replay', !!game.reel); document.body.classList.toggle('scoped', game.scoped);
+    if (game.reel) { for (const el of this.marks.values()) el.remove(); this.marks.clear(); this.alerts(); return; }
+    if (game.scoped) this.eyepiece(game); this.goal(game, m);
+    this.placeMarks(game, m, camera);
     if (game.ghost) { for (const k of ['aground', 'shoal', 'edge', 'rock', 'crush', 'torpedo']) this.hold(k, null); this.danger = null; this.alerts(); this.clock(m); $('#watching b').textContent = this.players?.[game.watch]?.name ?? ''; return; }
     this.drawCompass(game, m, s); this.alerts();
     const now = performance.now(); if (now < this.next) return; this.next = now + 66;
@@ -36,6 +42,7 @@ export class Hud {
     const depth = Math.round(-s.y); $('#depth b').textContent = depth; $('#depth').className = s.y < CRUSH ? 'bad' : '';
     const under = s.y - 2.2 - w.floorBelow(s.x, s.y, s.z), shoal = w.sandAt(s.x, s.z) > 0.3 && under < 12;
     $('#keel').textContent = under < 60 ? `${Math.max(0, under).toFixed(0)} m under the keel` : 'Deep water below'; $('#keel').className = under < 8 ? 'bad' : '';
+    const [u, v] = w.flowAt(s.x, s.y, s.z), drift = Math.hypot(u, v); $('#flow').textContent = drift > 0.25 ? `Current ${drift.toFixed(1)} m/s to the ${point(Math.atan2(u, v))}` : '';
     const stop = stoppingDistance(s), ahead = 26 + stop, ax = s.x + Math.sin(s.yaw) * ahead, az = s.z + Math.cos(s.yaw) * ahead, bar = Math.abs(s.speed) > 1.4 && w.sandAt(ax, az) > 0.4 && w.topAt(ax, az) > s.y - 5;
     this.hold('aground', s.stuck > 0 ? 'Aground! Full astern (S) and rise (↓)' : null); this.hold('shoal', !(s.stuck > 0) && (shoal || bar) ? 'Sandbar: slow down or rise' : null, 'warn');
     const edge = Math.max(Math.abs(s.x) > LIMIT - 70 ? Math.sin(s.yaw) * Math.sign(s.x * s.speed) : 0, Math.abs(s.z) > LIMIT - 70 ? Math.cos(s.yaw) * Math.sign(s.z * s.speed) : 0) > 0.05;
@@ -51,14 +58,35 @@ export class Hud {
     [...$('#telegraph').children].forEach((li, i) => li.classList.toggle('on', ORDERS.length - 1 - i === game.order));
     const n = m.noise; $('#noise').style.width = Math.min(100, n * 90) + '%'; $('#noise').style.background = n < 0.3 ? 'var(--good)' : n < 0.62 ? 'var(--brass)' : 'var(--bad)'; $('#noiseWord').textContent = n < 0.3 ? 'You are quiet' : n < 0.62 ? 'You can be heard' : 'You are loud';
     const hull = Math.ceil(m.hull); $('#hull span b').textContent = hull + '%'; $('#hullBar').style.width = hull + '%'; $('#hullBar').style.background = hull > 60 ? 'var(--good)' : hull > 30 ? 'var(--brass)' : 'var(--bad)';
+    const faults = (m.fx ?? []).flatMap((t, i) => (t > 0 ? [`${DAMAGE[i][0]}: ${Math.ceil(t / (Math.abs(s.speed) <= RULES.mastSpeed ? 2 : 1))} s`] : [])).join('|'); if (faults !== this.faults) { this.faults = faults; $('#faults').replaceChildren(...(faults ? faults.split('|') : []).map((t) => Object.assign(document.createElement('li'), { textContent: t }))); } document.body.classList.toggle('dark', m.fx?.[2] > 0);
     m.tubes.forEach((t, i) => { const el = $('.tubes').children[i]; el.className = t === 0 ? 'full' : ''; el.firstChild.style.width = (t < 0 ? 0 : 100 * (1 - t / RULES.reload)) + '%'; });
     $('.tubes span').textContent = `+${m.res}`; const p = $('[data-key=ping] .state i'); p.className = m.pw ? '' : 'full'; p.firstChild.style.width = 100 * (1 - m.pw / RULES.pingCooldown) + '%';
     $('[data-key=mine] .state').textContent = `${m.mines} left`; $('[data-key=decoy] .state').textContent = `${m.decoys} left`;
     const [up, held, wait] = m.mast, block = mastBlock(s), mast = $('[data-key=mast] .state'), label = up ? '<i><b></b></i>' : wait > 0 ? `Wait ${Math.ceil(wait)} s` : block === 'deep' ? 'Too deep' : block === 'fast' ? 'Too fast' : 'Ready';
     if (this.mastText !== label) mast.innerHTML = this.mastText = label; if (up) mast.querySelector('b').style.width = 100 * held / RULES.mastTime + '%';
-    for (const [k, off] of [['mast', !up && (wait > 0 || !!block)], ['fire', !m.tubes.includes(0)], ['ping', m.pw > 0], ['mine', !m.mines], ['decoy', !m.decoys]]) $(`[data-key=${k}]`).classList.toggle('off', off);
+    $('[data-key=scope] .state').textContent = m.pv ? 'Up' : block === 'deep' ? 'Too deep' : block === 'fast' ? 'Too fast' : 'Ready';
+    for (const [k, off] of [['scope', !m.pv && !!block], ['mast', !up && (wait > 0 || !!block)], ['fire', !m.tubes.includes(0)], ['ping', m.pw > 0], ['mine', !m.mines], ['decoy', !m.decoys]]) $(`[data-key=${k}]`).classList.toggle('off', off);
     this.clock(m);
   }
+  /** The ring, the cross-hairs and the bearing in the periscope. */
+  eyepiece(game) {
+    const t = game.tube, cv = $('#eyepiece'), g = cv.getContext('2d'), S = Math.round(Math.min(innerWidth, innerHeight) * 0.96); if (cv.width !== S) cv.width = cv.height = S; g.clearRect(0, 0, S, S); const C = S / 2, head = deg(t.yaw), px = S / (42 / t.power * 1.05), text = 'rgba(236,246,242,.9)';
+    g.strokeStyle = g.fillStyle = text; g.lineWidth = 1.5; g.shadowColor = 'rgba(0,10,16,.9)'; g.shadowBlur = 4; g.beginPath(); g.moveTo(C, S * 0.33); g.lineTo(C, S * 0.66); g.moveTo(S * 0.06, C); g.lineTo(S * 0.94, C); for (let i = -8; i <= 8; i++) if (i) { const d = i * S * 0.05, l = i % 2 ? 7 : 13; g.moveTo(C + d, C - l); g.lineTo(C + d, C + l); if (Math.abs(i) < 4) { g.moveTo(C - l, C + d); g.lineTo(C + l, C + d); } } g.stroke();
+    g.font = `600 ${Math.max(15, S * 0.022)}px ${FACE}`; g.textAlign = 'center'; const step = t.power > 4 ? 1 : t.power > 2 ? 2 : 5;
+    for (let d = Math.ceil((head - 18) / step) * step; d <= head + 18; d += step) { const x = C + (d - head) * px; if (Math.abs(x - C) > S * 0.22) continue; g.fillRect(x - 0.75, S * 0.675, 1.5, d % (step * 2) ? 7 : 12); if (d % (step * 2) === 0) g.fillText(String(((d % 360) + 360) % 360).padStart(3, '0'), x, S * 0.72); }
+    g.textAlign = 'left'; g.fillText(`${t.power.toFixed(1)}×`, C - S * 0.31, S * 0.72); g.shadowBlur = 0;
+    $('#wash').style.opacity = 0.8 * (game.ocean.above?.wash ?? 0);
+  }
+
+  /** One line under the clock for whatever else there is to win by. */
+  goal(game, m) {
+    let text = ''; const mine = (n) => n === game.slot || game.friend(n);
+    if (m.sc) { const load = m.ar.some((q) => q[4] === 1 && q[5] === game.slot), sum = (own) => m.sc.reduce((a, n, i) => a + (this.players?.[i] && mine(i) === own ? n : 0), 0), best = Math.max(0, ...m.sc.filter((_, i) => this.players?.[i] && !mine(i))); text = `Artifacts home: ${game.teams ? 'your team' : 'you'} ${sum(true)}, ${game.teams ? `them ${sum(false)}` : this.players?.filter(Boolean).length > 2 ? `best of the others ${best}` : `them ${best}`}. First to ${TREASURE.wins} wins${load ? '. Take yours home!' : ''}`; }
+    else if (m.ms) { const k = MISSIONS[m.ms.id]; text = k.goal + (m.ms.x !== undefined ? `, ${Math.round(Math.abs(m.ms.id === 'minefield' ? Math.max(0, m.ms.r - Math.hypot(m.ms.x - game.shown.x, m.ms.z - game.shown.z)) : Math.hypot(m.ms.x - game.shown.x, m.ms.z - game.shown.z) - m.ms.r))} m to go` : '') + (m.cv ? `: ${m.cv[1]} sunk` : '') + (m.ms.hold > 0 ? `. Stay beside it: ${Math.round(m.ms.hold * 100)}%` : ''); }
+    else if (m.cv) text = `${this.guard === null || this.guard === undefined ? 'Sink the most freighters' : mine(this.guard) ? 'Defend the convoy: keep two of three afloat' : 'Attack the convoy: sink two of three'}. ${m.cv[1]} sunk`;
+    if (text !== this.goalText) { this.goalText = text; $('#goal').textContent = text; $('#goal').hidden = !text; }
+  }
+
   clock(m) {
     const c = $('#clock'); c.hidden = m.ph !== 'play'; const t = Math.max(0, Math.ceil(m.tm)); c.textContent = `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; c.className = t <= RULES.sweepTime ? 'late' : '';
   }
@@ -101,6 +129,10 @@ export class Hud {
       if (c.x === undefined) { const rel = Math.atan2(Math.sin(c.b) * rx + Math.cos(c.b) * rz, Math.sin(c.b) * fx + Math.cos(c.b) * fz); g.fillStyle = `rgba(255,138,92,${0.16 + 0.16 * c.q})`; g.beginPath(); g.moveTo(C, C); g.arc(C, C, R, rel - Math.PI / 2 - 0.15, rel - Math.PI / 2 + 0.15); g.fill(); }
       else { const [a, b] = dot(c.x, c.z, 9, '#ff6a4a'); g.fillStyle = '#ffd9cc'; const rise = c.y - s.y; g.fillText(Math.abs(rise) > 12 ? (rise > 0 ? '▲' : '▼') + Math.round(Math.abs(rise)) : '', a + 13, b + 8); }
     }
+    for (const f of game.foes.values()) if (game.friend(f.slot)) dot(f.x, f.z, 8, '#8fe3bd');
+    for (const q of m.ar ?? []) if (q[4] === 0 && Math.hypot(q[1] - s.x, q[3] - s.z) < RANGE) dot(q[1], q[3], 7, '#ffd257'); if (m.hm && m.ar.some((q) => q[4] === 1 && q[5] === game.slot)) dot(m.hm[0], m.hm[1], 9, '#8fe3bd', true); if (m.ms?.x !== undefined && m.ms.id !== 'minefield') dot(m.ms.x, m.ms.z, 9, '#8fe3bd', true);
+    for (const h of game.ships ?? []) { const [a, b] = at(h.x, h.z), l = (HULLS[h.kind].half / RANGE) * R, r = Math.atan2(Math.sin(h.yaw) * rx + Math.cos(h.yaw) * rz, Math.sin(h.yaw) * fx + Math.cos(h.yaw) * fz); g.save(); g.translate(a, b); g.rotate(r); g.fillStyle = h.ours ? '#8fe3bd' : '#ff6a4a'; g.beginPath(); g.ellipse(0, 0, l * 0.2, l, 0, 0, 7); g.fill(); g.restore(); }
+    for (const q of m.dch ?? []) dot(q[1], q[3], 4, '#ff3b1f');
     for (const t of game.torpedoes ?? []) dot(t.x, t.z, 6, t.mine ? '#eda83a' : '#ff3b1f');
     g.restore(); g.strokeStyle = 'rgba(206,226,222,.45)'; g.lineWidth = 3; g.beginPath(); g.arc(C, C, R, 0, 7); g.stroke();
     g.fillStyle = '#ece7d8'; g.beginPath(); g.ellipse(C, C, 5, 14, 0, 0, 7); g.fill();
@@ -114,19 +146,28 @@ export class Hud {
     };
     const far = (o) => Math.round(Math.hypot(o.x - s.x, o.y - s.y, o.z - s.z)) + ' m';
     if (game.ghost) for (const f of game.foes.values()) put('p' + f.slot, 'name t' + f.slot, f.x, f.y + 9, f.z, this.players?.[f.slot]?.name ?? '');
+    else for (const f of game.foes.values()) if (game.friend(f.slot)) put('p' + f.slot, 'mate', f.x, f.y + 8, f.z, `${this.players?.[f.slot]?.name ?? 'Partner'}, ${far(f)}`);
+    // Things in plain sight, or that we have been told of.
+    if (!game.ghost) {
+      for (const h of game.ships ?? []) if (Math.hypot(h.x - s.x, h.z - s.z) < 420) put('h' + h.id, h.ours ? 'mate' : 'foe', h.x, 2, h.z, `${h.kind === 'destroyer' ? 'Destroyer' : 'Freighter'}, ${far({ ...h, y: 0 })}`);
+      for (const h of game.whales ?? []) if (Math.hypot(h.x - s.x, h.y - s.y, h.z - s.z) < 190) put('w' + h.id, 'plain', h.x, h.y + 3, h.z, `${h.id}: whale`);
+      const load = (m.ar ?? []).some((q) => q[4] === 1 && q[5] === game.slot); if (!load) for (const q of m.ar ?? []) if (q[4] === 0) { const d = Math.hypot(q[1] - s.x, q[2] - s.y, q[3] - s.z); if (d < 330) put('a' + q[0], 'gold', q[1], q[2] + 2, q[3], `Artifact, ${Math.round(d)} m`); }
+      if (load) put('home', 'mate', m.hm[0], s.y, m.hm[1], `Home, ${Math.round(Math.hypot(m.hm[0] - s.x, m.hm[1] - s.z))} m`); if (m.ms?.x !== undefined && m.ms.id !== 'minefield') put('goal', 'mate', m.ms.x, s.y, m.ms.z, `Way out, ${Math.round(Math.hypot(m.ms.x - s.x, m.ms.z - s.z))} m`);
+      if (game.lost) put('lost', 'mate', game.lost.x, game.lost.y + 4, game.lost.z, `Lost submarine, ${far(game.lost)}`);
+    }
     // Once an enemy is in sight, mark the sub itself rather than the last sonar fix.
-    for (const c of m.c) if (c.x !== undefined) { const p = game.behind(c) ?? c; put(c.id, 'foe', p.x, p.y, p.z, `${c.id}, ${far(p)}`); }
+    for (const c of m.c) if (c.x !== undefined && !(game.ships ?? []).some((h) => h.contact === c.id) && !(game.whales ?? []).some((h) => h.id === c.id)) { const p = (/^S/.test(c.id) && game.behind(c)) || c; put(c.id, 'foe', p.x, p.y, p.z, `${c.id}, ${far(p)}`); }
     (game.torpedoes ?? []).forEach((t, i) => { if (!t.mine && !game.ghost) put('t' + i, 'torp', t.x, t.y, t.z, far(t)); });
     for (const [id, el] of this.marks) if (!seen.has(id)) { el.remove(); this.marks.delete(id); }
   }
 
   // ---- match state --------------------------------------------------------------
   names(room, slot) {
-    this.players = room.players; const others = room.players.map((_, i) => i).filter((i) => i !== slot); $('#nameL').replaceChildren(); $('#nameR').replaceChildren();
+    this.players = room.players; this.guard = room.guard; const others = room.players.map((_, i) => i).filter((i) => i !== slot); $('#nameL').replaceChildren(); $('#nameR').replaceChildren();
     [slot, ...others].forEach((i) => {
-      const p = room.players[i]; if (!p || room.phase === 'practice') return; const box = document.createElement('div'); $(i === slot ? '#nameL' : '#nameR').append(box);
-      if (room.seats > 2 && ['play', 'roundEnd'].includes(room.phase) && !p.afloat) box.className = 'sunk'; const lost = room.seats > 2 && !p.connected ? '(reconnecting) ' : '', pips = document.createElement('span'); pips.className = 't' + i;
-      for (let n = 0; n < RULES.winsNeeded; n++) pips.append(Object.assign(document.createElement('span'), { className: 'pip' + (n < p.wins ? ' on' : '') })); const name = document.createTextNode(` ${p.name} ${lost}`); if (i === slot) box.append(name, pips); else box.append(pips, name);
+      const p = room.players[i]; if (!p || room.phase === 'practice' || (room.mission && i !== slot)) return; const box = document.createElement('div'); const ours = i === slot || (room.opt?.mode === 'teams' && i % 2 === slot % 2); $(ours ? '#nameL' : '#nameR').append(box);
+      if (room.seats > 2 && ['play', 'roundEnd'].includes(room.phase) && !p.afloat) box.className = 'sunk'; const lost = room.seats > 2 && !p.connected ? '(reconnecting) ' : '', pips = document.createElement('span'); pips.className = 't' + (room.opt?.mode === 'teams' ? i % 2 : i);
+      for (let n = 0; n < (room.mission ? 0 : RULES.winsNeeded); n++) pips.append(Object.assign(document.createElement('span'), { className: 'pip' + (n < p.wins ? ' on' : '') })); const name = document.createTextNode(` ${p.name} ${lost}`); if (ours) box.append(name, pips); else box.append(pips, name);
     });
   }
   banner(title, text) { $('#banner').hidden = !title; $('#banner h2').textContent = title ?? ''; $('#banner p').textContent = text ?? ''; }
@@ -142,11 +183,17 @@ export class Hud {
       }
       c.putImageData(img, 0, 0); const P = (x, z) => [((HALF - x) / (2 * HALF)) * S, ((HALF - z) / (2 * HALF)) * S];
       for (const s of w.ships ?? []) { c.save(); c.translate(...P(s.x, s.z)); c.rotate(-s.yaw); const l = Math.max(10, (lengthOf(s) / 2 / HALF) * S * 0.62), b = Math.max(4, l * 0.26); c.beginPath(); c.moveTo(0, -l); c.quadraticCurveTo(b, -l * 0.45, b, 0); c.lineTo(b * 0.75, l); c.lineTo(-b * 0.75, l); c.lineTo(-b, 0); c.quadraticCurveTo(-b, -l * 0.45, 0, -l); c.closePath(); c.fillStyle = '#c9743d'; c.strokeStyle = '#1c0f08'; c.lineWidth = 2; c.fill(); c.stroke(); c.restore(); }
-      if (w.solids) { c.fillStyle = '#f3ecd9'; c.strokeStyle = 'rgba(4,20,28,.75)'; c.lineWidth = 1; for (const s of w.solids.filter((s) => !s.ship).sort((a, b) => a.y - b.y)) { c.beginPath(); if (s.hx === undefined && s.k !== 'log') c.arc(...P(s.x, s.z), Math.max(1.6, (s.r / (2 * HALF)) * S), 0, 7); else { const a = s.hx ?? s.r, b = s.hz; for (const [u, v] of [[-a, -b], [a, -b], [a, b], [-a, b]]) c.lineTo(...P(s.x + u * s.c + v * s.s, s.z - u * s.s + v * s.c)); c.closePath(); } c.fill(); c.stroke(); } } c.strokeStyle = '#ffe9b8'; c.lineWidth = 4; c.setLineDash([11, 8]); for (const t of w.tunnels) { c.beginPath(); t.pts.forEach((p, i) => c[i ? 'lineTo' : 'moveTo'](...P(p[0], p[2]))); c.stroke(); }
+      if (w.solids) { c.fillStyle = '#f3ecd9'; c.strokeStyle = 'rgba(4,20,28,.75)'; c.lineWidth = 1; for (const s of w.solids.filter((s) => !s.ship).sort((a, b) => a.y - b.y)) { c.beginPath(); if (s.hx === undefined && s.k !== 'log') c.arc(...P(s.x, s.z), Math.max(1.6, (s.r / (2 * HALF)) * S), 0, 7); else { const a = s.hx ?? s.r, b = s.hz; for (const [u, v] of [[-a, -b], [a, -b], [a, b], [-a, b]]) c.lineTo(...P(s.x + u * s.c + v * s.s, s.z - u * s.s + v * s.c)); c.closePath(); } c.fill(); c.stroke(); } } c.strokeStyle = '#ffe9b8'; c.lineWidth = 4; c.setLineDash([]); c.save(); c.strokeStyle = c.fillStyle = 'rgba(214, 240, 255, .5)'; c.lineWidth = 2;
+      // Currents: an arrow every so often along each stream.
+      for (let x = -LIMIT + 60; x < LIMIT; x += 62) for (let z = -LIMIT + 60; z < LIMIT; z += 62) { let f = [0, 0]; for (const y of [-30, -110, -150, -200]) if (w.sample(x, y, z) > 6) { const q = w.flowAt(x, y, z); if (Math.hypot(...q) > Math.hypot(...f)) f = [...q]; } if (Math.hypot(...f) < 0.8) continue; const [a, b] = P(x, z), t = Math.atan2(-f[1], -f[0]); c.save(); c.translate(a, b); c.rotate(t); c.beginPath(); c.moveTo(-9, 0); c.lineTo(8, 0); c.moveTo(3, -4); c.lineTo(9, 0); c.lineTo(3, 4); c.stroke(); c.restore(); }
+      c.restore(); c.strokeStyle = '#ffe9b8'; c.lineWidth = 4; c.setLineDash([11, 8]); for (const t of w.tunnels) { c.beginPath(); t.pts.forEach((p, i) => c[i ? 'lineTo' : 'moveTo'](...P(p[0], p[2]))); c.stroke(); }
     }
     g.drawImage(this.sheet, 0, 0); const P = (x, z) => [((HALF - x) / (2 * HALF)) * S, ((HALF - z) / (2 * HALF)) * S], m = game.latest; g.lineWidth = 3; g.strokeStyle = '#04141c';
     const disc = (x, z, r, c) => { g.beginPath(); g.arc(...P(x, z), r, 0, 7); g.fillStyle = c; g.fill(); g.stroke(); }; w.crates.forEach((c, i) => m.cr[i] && disc(c.x, c.z, 9, '#6df0ae')); for (const c of m.c) if (c.x !== undefined) disc(c.x, c.z, 12, '#ff5a3c');
+    const circle = (x, z, r, c) => { g.save(); g.strokeStyle = c; g.lineWidth = 4; g.beginPath(); g.arc(...P(x, z), Math.max(9, (r / (2 * HALF)) * S), 0, 7); g.stroke(); g.restore(); }; if (m.hm) circle(m.hm[0], m.hm[1], TREASURE.home, '#6df0ae'); if (m.ms?.x !== undefined) circle(m.ms.x, m.ms.z, m.ms.r, '#6df0ae');
+    for (const q of m.ar ?? []) if (q[4] === 0) { const [a, b] = P(q[1], q[3]); g.beginPath(); g.moveTo(a, b - 13); g.lineTo(a + 10, b); g.lineTo(a, b + 13); g.lineTo(a - 10, b); g.closePath(); g.fillStyle = '#ffd257'; g.fill(); g.stroke(); } if (game.lost) disc(game.lost.x, game.lost.z, 10, '#6df0ae'); for (const h of game.ships ?? []) disc(h.x, h.z, 10, h.ours ? '#6df0ae' : '#ff5a3c');
+    for (const f of game.foes.values()) if (game.friend(f.slot)) disc(f.x, f.z, 11, '#bfe9d6');
     const radio = game.report; if (radio) { g.save(); g.globalAlpha = radio.fade; g.fillStyle = 'rgba(255,90,60,.28)'; g.strokeStyle = '#ff5a3c'; g.lineWidth = 4; g.setLineDash([12, 9]); g.beginPath(); g.arc(...P(radio.x, radio.z), (RULES.radioRadius / (2 * HALF)) * S, 0, 7); g.fill(); g.stroke(); g.restore(); }
-    for (const q of m.mn) disc(q[1], q[3], 6, q[4] ? '#eda83a' : '#ff3b1f'); g.save(); g.translate(...P(s.x, s.z)); g.rotate(-s.yaw); g.beginPath(); g.moveTo(0, -22); g.lineTo(13, 16); g.lineTo(0, 8); g.lineTo(-13, 16); g.closePath(); g.fillStyle = '#fff'; g.fill(); g.stroke(); g.restore();
+    for (const q of m.mn) disc(q[1], q[3], 6, q[4] ? '#8fe3bd' : '#ff3b1f'); g.save(); g.translate(...P(s.x, s.z)); g.rotate(-s.yaw); g.beginPath(); g.moveTo(0, -22); g.lineTo(13, 16); g.lineTo(0, 8); g.lineTo(-13, 16); g.closePath(); g.fillStyle = '#fff'; g.fill(); g.stroke(); g.restore();
   }
 }

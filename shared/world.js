@@ -36,6 +36,17 @@ function distToPath2(x, z, pts) {
   return best;
 }
 
+/** The map's streams as straight pieces: start, direction, length, reach to each side, and the depths they run between. */
+function streams(map) {
+  const out = [], add = (pts, wide, speed, top, bottom) => pts.slice(1).forEach(([bx, bz], i) => {
+    const [ax, az] = pts[i], long = Math.hypot(bx - ax, bz - az) || 1;
+    out.push({ ax, az, dx: (bx - ax) / long, dz: (bz - az) / long, long, wide, speed, top, bottom, x0: Math.min(ax, bx) - wide, x1: Math.max(ax, bx) + wide, z0: Math.min(az, bz) - wide, z1: Math.max(az, bz) + wide });
+  });
+  for (const t of map.trenches) add(t.pts, t.width * 1.1, 1.7, t.rim ?? map.base, -400);
+  for (const t of map.streams ?? []) add(t.pts, t.width, t.speed, 60, t.floor);
+  return out;
+}
+
 export class World {
   /** `made` holds the samples of a world already worked out elsewhere. */
   constructor(mapIndex, made = null) {
@@ -323,6 +334,27 @@ export class World {
     }
     return Infinity;
   }
+  /**
+   * How the water itself moves here, as [x, z] in m/s. Streams run along the trenches and canals, below their rims, and a
+   * few cross the shallows. They die away towards the edge of the field.
+   */
+  flowAt(x, y, z, out = [0, 0]) {
+    let sx = 0, sz = 0, sum = 0; out[0] = out[1] = 0;
+    for (const s of (this.streams ??= streams(this.map))) {
+      if (x < s.x0 || x > s.x1 || z < s.z0 || z > s.z1) continue; const deep = smooth(s.top, s.top - 22, y) * smooth(s.bottom, s.bottom + 12, y); if (deep <= 0) continue;
+      const t = clamp(((x - s.ax) * s.dx + (z - s.az) * s.dz) / s.long, 0, 1), off = Math.hypot(x - s.ax - s.dx * s.long * t, z - s.az - s.dz * s.long * t), k = smooth(s.wide, s.wide * 0.4, off) * deep;
+      sx += s.dx * s.speed * k; sz += s.dz * s.speed * k; sum += k;
+    }
+    if (sum > 0) { const k = clamp((LIMIT - 40 - Math.max(Math.abs(x), Math.abs(z))) / 80, 0, 1) / Math.max(1, sum); out[0] = sx * k; out[1] = sz * k; }
+    return out;
+  }
+
+  /** Where shoals of fish live: over the coral, and round the wrecks. */
+  get schools() {
+    return (this.shoals ??= [...this.coralHeads.filter((_, i) => i % 3 === 0).map((h) => ({ x: h.x, y: Math.min(-9, h.y + h.tall + 5), z: h.z })),
+      ...(this.ships ?? []).flatMap((s) => s.parts.flatMap((p) => [0, 1].map((i) => ({ x: p.origin[0] + (i ? 5 : -5), y: Math.min(-9, p.origin[1] + 14 + i * 7), z: p.origin[2] + (i ? -4 : 6) }))))]);
+  }
+
   clear(a, b) { return this.raycast(a.x, a.y, a.z, b.x, b.y, b.z) === Infinity; }
 
   /** Rock directly below a point. */

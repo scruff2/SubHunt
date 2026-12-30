@@ -13,7 +13,7 @@ vec3 worldAt(vec2 uv) { vec4 p = uInvVP * vec4(vec3(uv, texture2D(uDepth, uv).r)
 const VOLUME = /* glsl */`${RAY} ${OCEAN} ${LAMP_GLSL}
 uniform float uFrame;
 const vec3 SCA = vec3(.0016, .0043, .0052);
-vec3 veil(vec3 p) { return exp(KD * 1.12 * min(p.y, 0.)) * vec3(.42, .72, .82) * .46 * mix(.02, 1., skyOpen(p)) + vec3(.0008, .0026, .0038); }
+vec3 veil(vec3 p) { return exp(KD * 1.12 * min(p.y, 0.)) * vec3(.42, .72, .82) * .46 * mix(.02, 1., skyOpen(p)) * uAirCol + vec3(.0008, .0026, .0038); }
 void main() {
   vec3 far = worldAt(vUv), rd = far - uCamPos; float dist = length(rd); rd /= dist;
   float end = min(dist, 260.), jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))) + uFrame * .61803399);
@@ -24,11 +24,11 @@ void main() {
     if (p.y > 0.) break;
     vec2 s = uSunDir.xz / uSunDir.y; float open = min(smoothstep(-4., 3., p.y + 9. - topAt(p.xz + s * 9.).r), smoothstep(-9., 5., p.y + 38. - topAt(p.xz + s * 38.).r));
     vec2 q = (p.xz - s * p.y) / 62.; float shaft = .35 + 2.6 * causticTex(q, 2.6); shaft = mix(1., shaft * shaft * .95 + .12, exp(p.y * .017));
-    vec3 light = exp(KD * p.y / uSunDir.y) * open * shaft * phase * 1.55 + veil(p);
+    vec3 light = exp(KD * p.y / uSunDir.y) * open * shaft * phase * 1.55 * uSunCol + veil(p);
     acc += exp(-EXT * t) * (SCA * light + vec3(.00042, .00052, .00056) * lampAt(p)) * ds;
   }
   // Beyond the marched distance the haze only thickens towards its final colour.
-  if (dist > end) { vec3 p = uCamPos + rd * end; acc += exp(-EXT * end) * SCA / EXT * (veil(p) + exp(KD * min(p.y, 0.) / uSunDir.y) * phase * .7); }
+  if (dist > end) { vec3 p = uCamPos + rd * end; acc += exp(-EXT * end) * SCA / EXT * (veil(p) + exp(KD * min(p.y, 0.) / uSunDir.y) * phase * .7 * uSunCol); }
   gl_FragColor = vec4(acc, dist);
 }`;
 
@@ -65,6 +65,7 @@ export class Pipeline {
     this.ray = { uDepth: { value: null }, uInvVP: { value: new THREE.Matrix4() }, uCamPos: effects.uniforms.uCamPos };
     this.compose = quad(COMPOSE, { ...this.ray, uScene: { value: null }, uVolume: { value: null }, uHalf: { value: new THREE.Vector2() } });
     this.finish = quad(FINISH, { uImage: { value: null }, uExposure: { value: 1 }, uSeed: { value: 0 }, uHurt: { value: 0 }, uAspect: { value: 1 }, uTexel: { value: new THREE.Vector2() } });
+    this.copy = quad('precision highp float; varying vec2 vUv; uniform sampler2D uScene; void main() { gl_FragColor = vec4(min(texture2D(uScene, vUv).rgb, vec3(60.)), 1.); }', { uScene: { value: null } });
     this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.34, 0.55, 1.1);
     this.setQuality('high');
   }
@@ -104,6 +105,11 @@ export class Pipeline {
     const gl = this.renderer.getContext(); this.queries ??= new Set(); const q = this.timer && this.queries.size < 4 ? gl.createQuery() : null;
     if (q) gl.beginQuery(this.timer.TIME_ELAPSED_EXT, q); draw(); if (q) { gl.endQuery(this.timer.TIME_ELAPSED_EXT); this.queries.add(q); }
   }
+  /** Draws a scene that is not under water. */
+  renderAir(scene, camera, { exposure = 1, hurt = 0, dt = 0.016 } = {}) {
+    const r = this.renderer; this.frame++; r.autoClear = true; camera.updateMatrixWorld(); r.setRenderTarget(this.scene); r.clear(); r.render(scene, camera);
+    this.copy.material.uniforms.uScene.value = this.scene.texture; r.setRenderTarget(this.out); this.copy.render(r); this.develop(exposure, hurt, dt);
+  }
   render(world3d, camera, { exposure = 1, hurt = 0, dt = 0.016 } = {}) {
     const r = this.renderer; this.frame++; r.autoClear = true;
     camera.updateMatrixWorld(); this.effects.uniforms.uCamPos.value.copy(camera.position); this.effects.uniforms.uNearFar.value.set(camera.near, camera.far);
@@ -113,7 +119,11 @@ export class Pipeline {
     this.volume.material.uniforms.uFrame.value = this.frame % 64; r.setRenderTarget(this.vol); this.volume.render(r);
     const c = this.compose.material.uniforms; c.uScene.value = this.scene.texture; c.uVolume.value = this.vol.texture; r.setRenderTarget(this.out); this.compose.render(r);
     r.autoClear = false; r.render(this.effects.scene, camera); r.autoClear = true;
-    this.bloom.render(r, null, this.out, dt, false);
+    this.develop(exposure, hurt, dt);
+  }
+  /** Bloom and the film look, from `out` to the screen. */
+  develop(exposure, hurt, dt) {
+    const r = this.renderer; this.bloom.render(r, null, this.out, dt, false);
     const f = this.finish.material.uniforms; f.uImage.value = this.out.texture; f.uExposure.value = exposure; f.uSeed.value = (this.frame * 17.3) % 911; f.uHurt.value = hurt; r.setRenderTarget(null); this.finish.render(r);
   }
 }

@@ -26,7 +26,7 @@ void main() {
   vec2 q = gl_PointCoord * 2. - 1.; float r = length(q); if (r > 1.) discard;
   float behind = viewZ(texture2D(uDepth, gl_FragCoord.xy / uRes).r) - vDepth; if (behind < 0.) discard;
   float a = vTint.a * clamp(behind / 1.5, 0., 1.);
-  vec3 lit = ambientLight(vP, vec3(0., 1., 0.)) * 1.3 + exp(KD * vP.y) * .35 + lampAt(vP) * .5; vec3 c;
+  vec3 lit = ambientLight(vP, vec3(0., 1., 0.)) * 1.3 + exp(KD * vP.y) * .35 * uAirCol + lampAt(vP) * .5; vec3 c;
   if (vKind < .5) { float rim = smoothstep(.55, .95, r) * smoothstep(1., .93, r), spec = smoothstep(.32, .05, length(q - vec2(-.32, -.36))); c = lit * (rim * 1.2 + spec * 2.2 + .12); a *= clamp(rim * .75 + spec + .1, 0., 1.); }
   else if (vKind < 1.5) { float n = texture2D(uCaustic, gl_PointCoord * .35 + vP.xz * .01).r; a *= pow(1. - r, 1.4) * (.75 + n * .6); c = vTint.rgb * lit; }
   else { a *= pow(1. - r, 1.8); c = vTint.rgb; }
@@ -42,7 +42,7 @@ const SNOW_FRAG = /* glsl */`
 precision highp float; ${OCEAN} ${LAMP_GLSL} varying vec3 vP; varying float vDepth, vA; uniform sampler2D uDepth; uniform vec2 uRes, uNearFar;
 float viewZ(float d) { return uNearFar.x * uNearFar.y / (uNearFar.y - d * (uNearFar.y - uNearFar.x)); }
 void main() { float r = length(gl_PointCoord * 2. - 1.); if (r > 1. || viewZ(texture2D(uDepth, gl_FragCoord.xy / uRes).r) < vDepth) discard;
-  vec3 lit = exp(KD * vP.y) * (.16 + .5 * skyOpen(vP)) * mix(.12, 1., skyOpen(vP)) + lampAt(vP) * .55; gl_FragColor = vec4(lit * exp(-EXT * vDepth) * vA * (1. - r) * .8, 0.); }`;
+  vec3 lit = exp(KD * vP.y) * (.16 + .5 * skyOpen(vP)) * mix(.12, 1., skyOpen(vP)) * uAirCol + lampAt(vP) * .55; gl_FragColor = vec4(lit * exp(-EXT * vDepth) * vA * (1. - r) * .8, 0.); }`;
 
 export class Effects {
   constructor() {

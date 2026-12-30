@@ -1,6 +1,8 @@
 // Battlegrounds. Units are metres, y = 0 is the surface and depth is negative y.
 //   shelves:  shallow plateaus where coral grows
 //   trenches: deep channels, as centre-line points [x, z]
+//             `rim` is where the ground around them lies, if not at the map's base; the current runs below it
+//   streams:  currents that cross the shallows, down to `floor`, at `speed` m/s
 //   mounts:   seamounts; `cave` hollows a chamber with a tunnel at each angle (degrees)
 //   sandbars: soft banks just under the surface that ground a careless sub, as [x, z] points
 //   tunnels:  extra passages through solid rock, as points [x, y, z]
@@ -32,6 +34,7 @@ export const MAPS = [
       { pts: [[880, 430], [915, 540], [860, 640]], width: 70, top: -12 },
       { pts: [[-70, 950], [50, 985], [150, 940]], width: 70, top: -11 },
     ],
+    streams: [{ pts: [[-470, 360], [-330, 170], [-190, -10]], width: 80, speed: 1.6, floor: -45 }, { pts: [[60, -120], [215, -240], [330, -420]], width: 75, speed: 1.6, floor: -45 }],
     trenches: [
       { pts: [[-1240, -560], [-900, -470], [-600, -330], [-290, -200], [20, -90], [170, 110], [320, 320], [400, 600], [520, 860], [500, 1240]], width: 78, floor: -240 },
       { pts: [[1240, -300], [860, -240], [620, -60], [560, 180], [330, 330]], width: 64, floor: -215 },
@@ -82,6 +85,7 @@ export const MAPS = [
       { pts: [[-930, 665], [-820, 690], [-775, 780]], width: 76, top: -12 },
       { pts: [[930, -665], [820, -690], [775, -780]], width: 76, top: -12 },
     ],
+    streams: [{ pts: [[-60, 560], [-90, 350], [-130, 190]], width: 80, speed: 1.6, floor: -45 }, { pts: [[60, -560], [90, -350], [130, -190]], width: 80, speed: 1.6, floor: -45 }],
     trenches: [
       { pts: [[-1240, -60], [-920, 110], [-620, 70], [-300, -40], [0, 20], [300, -40], [620, 50], [920, -110], [1240, 60]], width: 140, floor: -286 },
       { pts: [[-540, 1240], [-500, 900], [-620, 600], [-760, 330], [-800, 100]], width: 80, floor: -250 },
@@ -140,6 +144,7 @@ export const MAPS = [
       { pts: [[845, -840], [868, -745], [955, -712]], width: 72, top: -12 },
       { pts: [[-845, 840], [-868, 745], [-955, 712]], width: 72, top: -12 },
     ],
+    streams: [{ pts: [[-40, 560], [0, 380], [30, 240]], width: 75, speed: 1.6, floor: -45 }, { pts: [[40, -560], [0, -380], [-30, -240]], width: 75, speed: 1.6, floor: -45 }],
     trenches: [
       { pts: [[-1240, 300], [-940, 330], [-720, 250], [-560, 60], [-420, -10], [-230, 0]], width: 80, floor: -262 },
       { pts: [[230, 0], [420, 10], [560, -60], [720, -250], [940, -330], [1240, -300]], width: 80, floor: -262 },
@@ -188,10 +193,11 @@ export const MAPS = [
       { pts: [[235, -815], [335, -800], [430, -825]], width: 70, top: -11 },
       { pts: [[-355, 820], [-265, 800], [-175, 825]], width: 70, top: -12 },
     ],
+    streams: [{ pts: [[870, 130], [880, -72], [860, -240]], width: 80, speed: 1.6, floor: -45 }, { pts: [[300, -940], [335, -800], [350, -650]], width: 75, speed: 1.6, floor: -45 }],
     trenches: [
-      { pts: ring(255), width: 42, floor: -138 },
-      { pts: ring(410), width: 42, floor: -138 },
-      { pts: [[0, 1240], [0, 255]], width: 44, floor: -142 },
+      { pts: ring(255), width: 42, floor: -138, rim: -78 },
+      { pts: ring(410), width: 42, floor: -138, rim: -78 },
+      { pts: [[0, 1240], [0, 255]], width: 44, floor: -142, rim: -90 },
       { pts: [[-1240, -160], [-960, -70], [-810, 130], [-720, 350], [-690, 700], [-780, 1240]], width: 125, floor: -288 },
     ],
     mounts: [

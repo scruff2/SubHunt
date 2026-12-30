@@ -66,7 +66,7 @@ test('torpedoes hit, sink, and win the round; two rounds win the match', async (
 });
 
 test('torpedoes run at a realistic speed for 40 seconds, and clear the bow of a fast sub', async () => {
-  const d = duel(); await run(d.room, 4.2); faceOff(d, 110); d.a.sub.speed = ORDERS[5].speed; d.room.world = { sample: () => 99, clear: () => false, cover: () => 0, normal() {}, sandAt: () => 0, crates: [] };
+  const d = duel(); await run(d.room, 4.2); faceOff(d, 110); d.a.sub.speed = ORDERS[5].speed; d.room.world = { sample: () => 99, clear: () => false, cover: () => 0, normal() {}, sandAt: () => 0, crates: [], schools: [] }; d.room.nature.whales = [];
   d.room.handle(d.a, { t: 'in', s: 1, o: 5, r: 0, v: 0 }); d.b.sub = newSub({ x: 0, y: -100, z: 500, yaw: 0 }); d.room.handle(d.a, { t: 'fire' });
   const t = d.room.torpedoes[0], x0 = t.x; let gap = 99;
   for (let i = 0; i < 60; i++) { d.room.simulate(1 / 30); gap = Math.min(gap, t.x - d.a.sub.x); }

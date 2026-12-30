@@ -28,7 +28,7 @@ test('every seat can play a round, be sunk, and watch the others', async () => {
   const world = new World(0), nothing = () => {};
   for (const seats of [3, 4]) for (let me = 0; me < seats; me++) {
     const drawn = new Map(), mesh = { rotation: { set: nothing }, position: { set: nothing } };
-    const ocean = { world, time: 0, crates: [], effects: { bubbles: nothing, silt: nothing }, light: nothing, sunken: nothing, prop: () => mesh, sweepProps: nothing, camera: { position: { set: nothing }, lookAt: nothing }, sub: (slot, at) => drawn.set(slot, at) };
+    const ocean = { world, time: 0, crates: [], effects: { bubbles: nothing, silt: nothing }, light: nothing, sunken: nothing, prop: () => mesh, sweepProps: nothing, pod: nothing, fleet: nothing, camera: { position: { set: nothing }, lookAt: nothing }, sub: (slot, at) => drawn.set(slot, at) };
     const room = new Room('ROUND', world, rng(3), false, seats); let game = null; const early = [];
     const hear = (m) => { if (!game) return early.push(m); if (m.t === 's') game.onSnapshot(m); if (m.t === 'ev' && m.e === 'sunk') game.onSunk(m); };
     for (let i = 0; i < seats; i++) room.join('P' + i, i === me ? hear : nothing);
@@ -60,7 +60,7 @@ test('a page that never gets ready gives its seat back, and the match goes on wi
 
 test('practice: every target sunk stays on the sea floor for the rest of the game', async () => {
   const world = new World(0), nothing = () => {}, mesh = { rotation: { set: nothing }, position: { set: nothing } }; let lying = [];
-  const ocean = { world, time: 0, crates: [], effects: { bubbles: nothing, silt: nothing }, light: nothing, sunken: (w) => { lying = w.map((q) => [q.x, q.y, q.z, q.yaw, q.pitch]); }, prop: () => mesh, sweepProps: nothing, camera: { position: { set: nothing }, lookAt: nothing }, sub: nothing };
+  const ocean = { world, time: 0, crates: [], effects: { bubbles: nothing, silt: nothing }, light: nothing, sunken: (w) => { lying = w.map((q) => [q.x, q.y, q.z, q.yaw, q.pitch]); }, prop: () => mesh, sweepProps: nothing, pod: nothing, fleet: nothing, camera: { position: { set: nothing }, lookAt: nothing }, sub: nothing };
   const room = new Room('SOLO', world, rng(4), true), early = []; let game = null;
   room.join('A', (m) => { if (!game) return early.push(m); if (m.t === 's') game.onSnapshot(m); if (m.t === 'ev' && m.e === 'sunk') game.onSunk(m); if (m.t === 'ev' && m.e === 'newtarget') game.replaced(m.slot); });
   game = new Game(ocean, { send: nothing }, early.find((m) => m.t === 'joined').slot);
@@ -73,5 +73,24 @@ test('practice: every target sunk stays on the sea floor for the rest of the gam
     for (const [x, y, z, yaw, pitch] of lying) { const f = forward(yaw, pitch), gap = Math.min(...WRECK_POINTS.map(([o, reach]) => world.sample(x + f[0] * o, y + f[1] * o, z + f[2] * o) - reach)); assert.ok(gap < 0.3 && gap > -1, `${gap} m off the bottom`); }
     await play(90); assert.equal(JSON.stringify(lying), settled, 'still there long after');
     game.newRound(); await play(0.1); assert.equal(lying.length, 0);
+  } finally { performance.now = clock; }
+});
+
+test('whales, ships, treasure, the periscope and the replay all reach the picture', async () => {
+  const world = new World(0), nothing = () => {}, mesh = { rotation: { set: nothing }, position: { set: nothing } }, shown = { pod: [], fleet: [], props: new Set() }, clock = performance.now; let now = 0;
+  const ocean = { world, time: 0, crates: [], effects: { list: [], bubbles: nothing, silt: nothing }, light: nothing, sunken: nothing, pod: (l) => (shown.pod = l), fleet: (l) => (shown.fleet = l), prop: (id, shape) => (shown.props.add(shape), mesh), sweepProps: nothing, camera: { position: { x: 0, y: 0, z: 0, set: nothing }, lookAt: nothing }, sub: nothing };
+  const room = new Room('ALL', world, rng(3), false, 2, { mode: 'treasure', ships: 'destroyer' }), film = []; let game = null; const early = [];
+  const hear = (m) => { if (!game) return early.push(m); if (m.t === 's') game.onSnapshot(m); if (m.e === 'sunk') game.onSunk(m); if (m.e === 'shipsunk') game.onShipSunk(m); if (m.e === 'replay') film.push(m); };
+  room.join('A', hear); room.join('B', nothing); game = new Game(ocean, { send: nothing }, 0); performance.now = () => now;
+  const play = async (seconds) => { for (let i = 0; i < seconds * 30; i++) { now += 1000 / 30; room.step(); game.update(1 / 30); await null; } };
+  try {
+    await play(5); const [a, b] = room.players, [w] = room.nature.whales, [d] = room.fleet.ships; assert.ok(shown.props.has('relic'));
+    // The same patch of open water for everyone: near the surface, beside the destroyer.
+    Object.assign(a.sub, { x: d.x + Math.cos(d.yaw) * 90, z: d.z - Math.sin(d.yaw) * 90, y: -8, speed: 0 }); Object.assign(w, { x: a.sub.x + 20, y: -20, z: a.sub.z }); a.jam = 9; await play(0.4);
+    assert.equal(game.sub.jam, 1, 'the page steers as badly as the server does'); assert.equal(shown.pod.length, 1); assert.equal(shown.fleet[0].kind, 'destroyer'); assert.equal(game.scoped, false);
+    room.handle(a, { t: 'scope' }); await play(0.4); assert.ok(game.scoped); assert.equal(ocean.scope.ships.length, 1);
+    d.hull = 1; room.explode({ x: d.x, y: -5, z: d.z }, 27, 60, 0); await play(2); assert.equal(game.hulks.length, 1); assert.ok(game.hulks[0].y < 0, 'she settles');
+    game.play({ id: 5, slot: 1, by: 0, tick: 130, frames: Array.from({ length: 45 }, (_, i) => [100 + i * 2, [[1, 60, -30, 0, 0, 0, 2]], i < 15 ? [[5, i * 4, -30, 0, Math.PI / 2, 0]] : []]) });
+    let boom = 0; game.onBoom = () => boom++; assert.equal(game.scoped, false); await play(2); assert.equal(boom, 1); assert.ok(game.reel); await play(4); assert.equal(game.reel, null, 'and then the game is back'); assert.ok(b.hull > 0);
   } finally { performance.now = clock; }
 });

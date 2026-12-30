@@ -158,8 +158,8 @@ export class Life {
       glow: { g: glowPolyps(rng(5)), far: glowPolyps(rng(5), true), m: glow, range: 170, colors: [0xffffff] },
     };
     this.fishMaterial = underwater(std({ roughness: 0.32, metalness: 0.35, side: THREE.DoubleSide }), {
-      vHead: 'attribute vec4 aFish; uniform vec3 uCentre; uniform float uDir;',
-      vertexNormal: `float fa = aFish.y + uTime * aFish.z * uDir; float fr = aFish.x * (1. + .16 * sin(uTime * .31 + aFish.y * 2.)); float fy = aFish.w + 1.6 * sin(uTime * .43 + aFish.y * 3.);
+      vHead: 'attribute vec4 aFish; uniform vec3 uCentre; uniform float uDir, uFear;',
+      vertexNormal: `float fa = aFish.y + uTime * aFish.z * uDir; float fr = aFish.x * (1. + .16 * sin(uTime * .31 + aFish.y * 2.)) * (1. + uFear * (1.1 + fract(aFish.y * 5.7))); float fy = aFish.w + 1.6 * sin(uTime * .43 + aFish.y * 3.);
         float hd = -fa + (uDir > 0. ? 0. : 3.14159); float hs = sin(hd), hc = cos(hd); mat3 fm = mat3(hc, 0., -hs, 0., 1., 0., hs, 0., hc); objectNormal = fm * objectNormal;`,
       vertex: `transformed.x += sin(uTime * 9. * aFish.z / .12 + position.z * 5. + aFish.y * 40.) * .07 * smoothstep(.35, -.6, position.z); transformed = fm * (transformed * (.75 + .5 * fract(aFish.y * 7.3)) * 1.15) + uCentre + vec3(cos(fa) * fr, fy, sin(fa) * fr * .8);`,
       albedo: 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.05, .09, .12), smoothstep(-.02, .11, vOPos.y)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.75, .6, .1), smoothstep(.02, .0, abs(vOPos.y - .02)) * .7);',
@@ -234,20 +234,23 @@ export class Life {
       this.group.add(mesh); this.sets.push({ mesh, near: k.g, mid: k.mid, far: k.far, close: k.close ?? 32, range: k.range, centre: mesh.boundingSphere.center, r: mesh.boundingSphere.radius });
     }
     // Fish schools circle above the coral heads.
-    const homes = world.coralHeads.filter((_, i) => i % 3 === 0).map((h) => ({ x: h.x, y: Math.min(-9, h.y + h.tall + 5), z: h.z }));
-    for (const s of world.ships ?? []) for (const p of s.parts) for (let i = 0; i < 2; i++) homes.push({ x: p.origin[0] + (rand() - 0.5) * 14, y: Math.min(-9, p.origin[1] + 14 + i * 7), z: p.origin[2] + (rand() - 0.5) * 14 });
-    for (const h of homes) {
+    this.schools = [];
+    for (const h of world.schools) {
       const count = 50 + Math.floor(rand() * 90), a = new Float32Array(count * 4), R = 9 + rand() * 9;
       for (let i = 0; i < count; i++) a.set([R * (0.7 + 0.5 * rand()), rand() * 2.4 + (rand() < 0.2 ? 3 : 0), 0.12 + rand() * 0.02, (rand() - 0.5) * 7], i * 4);
       const g = this.fishGeo.clone(); g.setAttribute('aFish', new THREE.InstancedBufferAttribute(a, 4));
-      const m = this.fishMaterial.clone(), base = this.fishMaterial.onBeforeCompile, dir = rand() < 0.5 ? 1 : -1;
+      const m = this.fishMaterial.clone(), base = this.fishMaterial.onBeforeCompile, dir = rand() < 0.5 ? 1 : -1, fear = { value: 0 }; this.schools.push(fear);
       m.color.set([0xb9c4c8, 0xd0b060, 0x8fb0c0][Math.floor(rand() * 3)]); m.customProgramCacheKey = this.fishMaterial.customProgramCacheKey;
-      m.onBeforeCompile = (s) => { base(s); s.uniforms.uCentre = { value: new THREE.Vector3(h.x, h.y, h.z) }; s.uniforms.uDir = { value: dir }; };
+      m.onBeforeCompile = (s) => { base(s); s.uniforms.uCentre = { value: new THREE.Vector3(h.x, h.y, h.z) }; s.uniforms.uDir = { value: dir }; s.uniforms.uFear = fear; };
       const mesh = new THREE.InstancedMesh(g, m, count), id = new THREE.Matrix4(); for (let i = 0; i < count; i++) mesh.setMatrixAt(i, id);
       mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(h.x, h.y, h.z), R * 1.6 + 6); this.group.add(mesh); this.sets.push({ mesh, range: 150, centre: mesh.boundingSphere.center, r: 20 });
     }
     return this.group;
   }
+
+  /** A shoal scatters, then slowly gathers again. */
+  startle(i) { if (this.schools?.[i]) this.schools[i].to = 1; }
+  update(dt) { for (const f of this.schools ?? []) if (f.to || f.value) { f.value += ((f.to ?? 0) - f.value) * Math.min(1, dt * (f.to ? 5 : 0.25)); if (f.to && f.value > 0.93) f.to = 0; else if (!f.to && f.value < 0.004) f.value = 0; } }
 
   cull(cam, detail = 1) {
     for (const s of this.sets ?? []) { const d = s.centre.distanceTo(cam) - s.r; s.mesh.visible = d < s.range * detail; if (s.far) s.mesh.geometry = d < s.close * detail ? s.near : s.mid && d < 34 * detail ? s.mid : s.far; }

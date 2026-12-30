@@ -115,9 +115,9 @@ function parts() {
   return (shared = { body, masts, prop: propeller(), rudder: mergeGeometries([flap(0), flap(2)]), planes: mergeGeometries([flap(1), flap(3)]), sailPlanes: mergeGeometries([wingPlane(1), wingPlane(-1)]) });
 }
 
-function hullMaterial(tex, team, glow, fin = false) {
+function hullMaterial(tex, glow, fin = false) {
   return underwater(new THREE.MeshStandardMaterial({ roughness: 0.6, metalness: 0.1 }), {
-    uniforms: { grimeA: { value: tex.rock.a }, crustA: { value: tex.crust.a }, uTeam: { value: TEAM[team] }, uHurt: glow.hurt, uFin: { value: fin ? 1 : 0 } },
+    uniforms: { grimeA: { value: tex.rock.a }, crustA: { value: tex.crust.a }, uTeam: glow.team, uHurt: glow.hurt, uFin: { value: fin ? 1 : 0 } },
     head: /* glsl */`uniform sampler2D grimeA, crustA; uniform vec3 uTeam; uniform float uHurt, uFin; varying vec3 vONorm;
       float seam, dent, domed;
       float hash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 4375.85); }
@@ -186,8 +186,8 @@ export class SubModel {
   constructor(tex, team) {
     const p = parts();
     this.group = new THREE.Group(); this.group.rotation.order = 'YXZ';
-    this.hurt = { value: 0 }; this.lift = MAST_DOWN; this.rd = 0; this.pl = 0;
-    const skin = hullMaterial(tex, team, { hurt: this.hurt }), finSkin = hullMaterial(tex, team, { hurt: this.hurt }, true);
+    this.hurt = { value: 0 }; this.team = { value: TEAM[team].clone() }; this.lift = MAST_DOWN; this.rd = 0; this.pl = 0;
+    const skin = hullMaterial(tex, this), finSkin = hullMaterial(tex, this, true);
     const steel = underwater(new THREE.MeshStandardMaterial({ color: 0x1c1e20, roughness: 0.45, metalness: 0.6 }));
     const bronze = underwater(new THREE.MeshStandardMaterial({ color: 0x65492b, roughness: 0.45, metalness: 0.65 }), {
       uniforms: { grimeA: { value: tex.rock.a } }, head: 'uniform sampler2D grimeA;',

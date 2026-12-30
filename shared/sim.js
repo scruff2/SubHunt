@@ -15,12 +15,16 @@ export const MAX_SPEED = 15.4;
 export const HULL_RADIUS = 2.5;
 /** Half the length of the hull's centre line; the rounded ends reach a little further. */
 export const HALF_LENGTH = 12.4;
+/** Half length, beam and draught of the ships on the surface. */
+export const HULLS = { destroyer: { half: 38, beam: 9, draught: 4 }, freighter: { half: 45, beam: 14, draught: 7 } };
 const HULL_POINTS = [1, 0.6, 0.2, -0.2, -0.6, -1].map((k) => k * HALF_LENGTH);
 
 export const RULES = {
   tubes: 2, reserve: 6, reload: 6, mines: 3, decoys: 2, pingCooldown: 8,
   roundTime: 600, sweepTime: 75, sweepEvery: 15, winsNeeded: 2, maxRounds: 5,
   mastDepth: 10, mastSpeed: 4, mastTime: 10, mastCooldown: 20,   // metres, m/s, seconds up for a report, seconds between
+  leak: 26, jam: 20, power: 16,                                  // seconds the crew needs to mend each kind of damage; half that at Silent or slower
+  scopeRange: 1100,                                              // metres at which a mast or a ship can be made out from the periscope by day
   radioError: 60, radioRadius: 80, radioShow: 25,                // how far off the report can be, the circle drawn, seconds shown
 };
 
@@ -54,7 +58,9 @@ export function forward(yaw, pitch) {
 }
 
 const toward = (v, target, step) => (v < target ? Math.min(target, v + step) : Math.max(target, v - step));
-const n = [0, 0, 0];
+const n = [0, 0, 0], drift = [0, 0], still = [0, 0];
+/** A jammed rudder moves only this far either way. */
+export const JAMMED = 0.3;
 
 /**
  * Advances a sub one tick. input: { o: order index, r: turn (1 = starboard), v: rise (1 = up) }.
@@ -62,12 +68,13 @@ const n = [0, 0, 0];
  *
  * Soft sand does no damage but grounds a sub that runs onto it too fast. `stuck` is the pull
  * left to break (seconds of full effort): astern and rising together works best. `free` is a
- * short grace period after breaking loose.
+ * short grace period after breaking loose. `jam` is set while the rudder is damaged. She is carried along by any
+ * current, unless she is aground or `moored`.
  */
 export function stepSub(s, input, world, dt = DT) {
   const H = HANDLING;
   s.free = Math.max(0, s.free - dt);
-  s.rd = toward(s.rd, input.r, H.helm * dt); s.pl = toward(s.pl, input.v, H.planes * dt);
+  s.rd = toward(s.rd, input.r * (s.jam ? JAMMED : 1), H.helm * dt); s.pl = toward(s.pl, input.v, H.planes * dt);
   if (s.stuck > 0) {
     s.stuck -= dt * ((input.o === 0 ? 0.45 : 0) + (input.v > 0 ? 0.3 : 0) + (input.o === 0 && input.v > 0 ? 0.25 : 0));
     s.speed = s.vy = s.yr = s.pr = 0;
@@ -97,9 +104,10 @@ export function stepSub(s, input, world, dt = DT) {
 
   // In a turn the hull skids: she travels a little outside the way the bow points.
   const f = forward(s.yaw, s.pitch), go = forward(s.yaw - s.yr * H.slip, s.pitch);
-  s.x += go[0] * s.speed * dt;
+  const flow = s.moored || !world.flowAt ? still : world.flowAt(s.x, s.y, s.z, drift);
+  s.x += (go[0] * s.speed + flow[0]) * dt;
   s.y += (go[1] * s.speed + s.vy) * dt;
-  s.z += go[2] * s.speed * dt;
+  s.z += (go[2] * s.speed + flow[1]) * dt;
 
   let impact = 0;
   for (const o of HULL_POINTS) {
@@ -109,7 +117,7 @@ export function stepSub(s, input, world, dt = DT) {
     world.normal(px, py, pz, n);
     const push = Math.min(HULL_RADIUS - d, 2);
     s.x += n[0] * push; s.y += n[1] * push; s.z += n[2] * push;
-    const into = -(go[0] * s.speed * n[0] + (go[1] * s.speed + s.vy) * n[1] + go[2] * s.speed * n[2]);
+    const into = -((go[0] * s.speed + flow[0]) * n[0] + (go[1] * s.speed + s.vy) * n[1] + (go[2] * s.speed + flow[1]) * n[2]);
     if (into > 0 && n[1] > 0.45 && world.sandAt(px, pz) > 0.5) {
       if (s.free === 0 && (into > 0.9 || Math.abs(s.speed) > 4.7)) s.stuck = Math.min(6, 2.5 + into * 0.5);
       s.vy += into * 0.5;

@@ -68,7 +68,7 @@ test('time up: the strongest hull wins, unless it is shared', async () => {
 });
 
 test('a ping reports every sub it finds, nearest first, and gives the pinger away to all', async () => {
-  const d = melee(4); await run(d.room, 4.2); put(d.p[0], 0); put(d.p[1], 170); put(d.p[2], 100); d.room.handle(d.p[0], { t: 'ping' }); await run(d.room, 0.2);
+  const d = melee(4); await run(d.room, 4.2); put(d.p[0], 0); put(d.p[1], 170); put(d.p[2], 100); d.room.nature.whales = []; d.room.handle(d.p[0], { t: 'ping' }); await run(d.room, 0.2);
   const [e] = d.events(0, 'echo'); assert.equal(d.events(0, 'echo').length, 1); assert.equal(e.d, 100); assert.deepEqual(e.more.map((c) => c.d), [170]);
   assert.equal(d.last(0).c.filter((c) => c.x !== undefined).length, 2); for (const i of [1, 2, 3]) assert.equal(d.events(i, 'ping').length, 1);
   assert.ok(!d.last(1).c.some((c) => c.id === d.p[2].contactId && c.x !== undefined && d.p[2].exposed > 0), 'one player\'s ping does not light up the others for everyone');

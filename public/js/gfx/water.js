@@ -9,6 +9,9 @@ export const U = {
   uTopTex: { value: null },          // r: rock height, g: blurred rock height
   uCaustic: { value: null },
   uSunDir: { value: SUN_DIR },
+  // The hour and the weather, set by sky.js: strength of the sun and of the glow from above, the sky's colours, height of the waves.
+  uSunCol: { value: new THREE.Vector3(1, 1, 1) }, uAirCol: { value: new THREE.Vector3(1, 1, 1) }, uRough: { value: 1 },
+  uSkyCol: { value: new THREE.Vector3(.95, 1.02, 1.05) }, uTopCol: { value: new THREE.Vector3(.32, .55, .85) }, uSunUp: { value: new THREE.Vector3(1, .85, .6) },
   uPing: { value: [new THREE.Vector4(0, 0, 0, -1), new THREE.Vector4(0, 0, 0, -1)] },   // xyz, radius
   uPingCol: { value: [new THREE.Vector3(0.35, 1, 0.75), new THREE.Vector3(1, 0.42, 0.2)] },
   uShade: { value: [new THREE.Vector4(0, 0, 0, 0), new THREE.Vector4(0, 0, 0, 0)] },    // sub position, strength
@@ -17,7 +20,7 @@ export const U = {
 
 export const OCEAN = /* glsl */`
 uniform float uTime; uniform sampler2D uTopTex; uniform sampler2D uCaustic; uniform vec3 uSunDir;
-uniform vec4 uPing[2]; uniform vec3 uPingCol[2]; uniform vec4 uShade[2]; uniform vec3 uShadeDir[2];
+uniform vec3 uSunCol, uAirCol; uniform vec4 uPing[2]; uniform vec3 uPingCol[2]; uniform vec4 uShade[2]; uniform vec3 uShadeDir[2];
 const vec3 KD  = vec3(.036, .0105, .0072);   // daylight lost per metre of depth
 const vec3 EXT = vec3(.034, .0125, .0098);   // light lost per metre of travel
 vec2 topAt(vec2 p) { return texture2D(uTopTex, (p / ${(HALF * 2).toFixed(1)} + .5) * ${((NX - 1) / NX).toFixed(6)} + ${(0.5 / NX).toFixed(6)}).rg; }
@@ -56,10 +59,10 @@ float subShade(vec3 p) {
   }
   return s;
 }
-vec3 sunlight(vec3 p) { return exp(KD * min(p.y, 0.) / uSunDir.y) * sunOpen(p) * caustics(p) * subShade(p); }
+vec3 sunlight(vec3 p) { return exp(KD * min(p.y, 0.) / uSunDir.y) * sunOpen(p) * caustics(p) * subShade(p) * uSunCol; }
 vec3 ambientLight(vec3 p, vec3 n) {
   float up = n.y * .5 + .5, open = skyOpen(p + n * 3.);
-  vec3 down = exp(KD * 1.15 * min(p.y, 0.)) * vec3(.34, .72, .86) * mix(.22, 1., up * up);
+  vec3 down = exp(KD * 1.15 * min(p.y, 0.)) * vec3(.34, .72, .86) * mix(.22, 1., up * up) * uAirCol;
   return down * mix(.03, 1., open) + vec3(.004, .011, .015) * mix(.55, 1., up);
 }
 vec3 pingGlow(vec3 p) {

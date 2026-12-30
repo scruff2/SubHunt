@@ -38,7 +38,7 @@ test('lobby: lists open games, asks for passwords, and never gives away the link
   solo.say({ t: 'create', name: 'Sol', practice: true, password: 'abcd' }); await solo.next('joined');
   b.say({ t: 'create', name: 'Bea', password: 'no' }); assert.match((await b.next('err')).msg, /4 to 10/);
   b.say({ t: 'create', name: 'Bea', password: 'Shark7' }); const secret = await b.next('joined'); assert.equal(secret.password, 'Shark7');
-  const list = await games(); assert.deepEqual(list, [{ n: 1, names: ['Ann'], map: 2, seats: 2, open: true, locked: false }, { n: list[1].n, names: ['Bea'], map: 0, seats: 2, open: true, locked: true }], 'practice games stay out, and no code or password is shown');
+  const list = await games(); assert.deepEqual(list, [{ n: 1, names: ['Ann'], map: 2, seats: 2, mode: 'battle', open: true, locked: false }, { n: list[1].n, names: ['Bea'], map: 0, seats: 2, mode: 'battle', open: true, locked: true }], 'practice games stay out, and no code or password is shown');
 
   const c = await open('10.0.0.2'); c.say({ t: 'join', n: list[1].n }); assert.equal((await c.next('err')).why, 'password');
   c.say({ t: 'join', n: list[1].n, password: 'wrong' }); assert.match((await c.next('err')).msg, /wrong/);

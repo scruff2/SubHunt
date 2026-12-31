@@ -90,8 +90,9 @@
 <dialog id="ask"><form id="askForm"><h2>Password needed</h2><p id="askText"></p><input id="password" maxlength="10" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Password"><p id="askError" role="alert"></p><div class="row"><button class="main">Join</button><button type="button" id="askCancel">Cancel</button></div></form></dialog>
 <dialog id="alone">
   <h2>Play alone</h2>
-  <p class="quiet">On the battleground you picked. Nobody else can join.</p>
+  <p class="quiet">The campaign moves from map to map. Everything else is on the battleground you picked. Nobody else can join.</p>
   <div class="choices">
+    <button id="toCampaign"><b></b><small></small></button>
     <button data-solo="target"><b>Still target</b><small>Learn the controls. It never moves or shoots back.</small></button>
     <button data-solo="captain"><b>Computer captain</b><small>A full match against one that hunts, hides and fires, with anything chosen under More options.</small></button>
     <div id="missions"></div>
@@ -99,6 +100,18 @@
   <div class="row"><label class="field">Skill <select id="skill"><option value="easy">Easy</option><option value="normal" selected>Normal</option><option value="hard">Hard</option></select></label>
     <label class="field">Captains <select id="rivals"><option>1</option><option>2</option><option>3</option></select></label></div>
   <form method="dialog"><button>Cancel</button></form>
+</dialog>
+<dialog id="campaign" aria-labelledby="campaignName">
+  <h2 id="campaignName"></h2>
+  <div class="saga">
+    <ol id="chapters"></ol>
+    <div id="tale">
+      <h3></h3><small></small><p></p>
+      <div id="stores"><h4>Your submarine</h4><dl id="boat"></dl><p id="broken"></p><h4>The supply boat can spare one thing</h4><div id="supplies"></div></div>
+      <p id="again" class="quiet">What you finish with replaces what you carried into the next chapter.</p>
+    </div>
+  </div>
+  <div class="row"><button id="sail" class="main"></button><label id="hard">Skill <select id="hardness"><option value="easy">Easy</option><option value="normal" selected>Normal</option><option value="hard">Hard</option></select></label><button type="button" id="afresh"></button><form method="dialog"><button>Close</button></form></div>
 </dialog>
 <dialog id="record"><h2>Captain's record</h2><div id="book"></div><p class="quiet">Kept in this browser, under the name you play by.</p><form method="dialog" class="row"><button class="main">Close</button><button type="button" id="forget">Erase</button></form></dialog>
 <dialog id="pause"><h2>Game menu</h2><p class="quiet">The match keeps running.</p><button data-act="resume" class="main">Back to the helm</button><button data-open="help">How to play</button><button data-act="quality"></button><button data-act="sound"></button><button data-act="leave">Leave game</button></dialog>

@@ -19,8 +19,12 @@ shipwrecks and a sunken city to hide in; sonar, a radio mast, torpedoes, mines a
 ## How to play
 
 One player creates a game for 2, 3 or 4, with a password if they like. The others pick it from the list of games, or open the invite link.
-**Play alone** offers a still target to learn the controls on, a computer captain (easy, normal or hard) and four missions: run a
+**Play alone** offers a campaign, a still target to learn the controls on, a computer captain (easy, normal or hard) and four missions: run a
 patrolled gauntlet, find a lost submarine by its tapping, escape a minefield, or attack a convoy.
+
+The campaign, *The Long Patrol*, links the missions into a story of five chapters, one submarine all the way. Her damage, torpedoes,
+mines and decoys carry over, and between chapters a supply boat can spare one thing: hull repairs, torpedoes, or mines and decoys.
+A failed chapter can be tried again. Progress is kept in your browser under your captain's name.
 
 Two players fight a duel. With 3 or 4 it is all against all: the last submarine afloat wins the round, and anyone sunk
 watches the rest. The first to win two rounds takes the match.
@@ -93,7 +97,7 @@ Open the address it prints. Others on your network can join at the network addre
 
 | Folder | What it does |
 | --- | --- |
-| `shared/` | The sea floor (`world.js`, `maps.js`), ruins (`ruins.js`), shipwrecks (`ships.js`), villages (`village.js`) and submarine motion (`sim.js`). `options.js` lists the game options and missions. Server and browser run the same code. |
+| `shared/` | The sea floor (`world.js`, `maps.js`), ruins (`ruins.js`), shipwrecks (`ships.js`), villages (`village.js`) and submarine motion (`sim.js`). `options.js` lists the game options and missions, `campaign.js` the story. Server and browser run the same code. |
 | `server/` | `room.js` runs a match: weapons, sonar, rounds. `captain.js` is the computer captain, `fleet.js` the ships, `listen.js` what the listening station hears, `nature.js` the whales and fish, `quests.js` treasure and missions. `index.js` serves the page and connects players. |
 | `public/js/gfx/` | Rendering with Three.js. All textures and models are generated in code. |
 | `public/js/` | Controls and prediction (`game.js`), instruments (`hud.js`), the listening station (`station.js`, `plot.js`), sound (`audio.js`), menus (`main.js`). |

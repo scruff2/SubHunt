@@ -1,6 +1,7 @@
 // Games that are won by something other than sinking the other side: the treasure hunt, and missions for one player.
 import { newSub, RULES } from '../shared/sim.js';
 import { MISSIONS, TREASURE } from '../shared/options.js';
+import { remains } from '../shared/campaign.js';
 import { LIMIT } from '../shared/world.js';
 import { Captain } from './captain.js';
 import { Fleet } from './fleet.js';
@@ -83,12 +84,13 @@ export class Mission {
     if (this.goal && dist({ ...this.goal, y: s.y }, s) < 60) return this.end(true, 'made');
     if (this.id === 'minefield' && flat(s, this.from) > 500) return this.end(true, 'made');
     if (this.id === 'wolfpack') { const f = room.fleet; if (f.sunk >= 2) return this.end(true, 'made'); if (f.freighters - f.sunk - f.away === 0) return this.end(false, 'away'); }
+    if (this.id === 'duel' && room.foes(me).every((q) => q.hull <= 0)) return this.end(true, 'made');
     if (this.lost) {
       if ((this.knock -= dt) <= 0) { this.knock = 9; if (dist(s, this.lost) < 1500) room.tell(me, { t: 'ev', e: 'tapping', q: r2(Math.max(0.1, 1 - dist(s, this.lost) / 1300)), b: r2(Math.atan2(this.lost.x - s.x, this.lost.z - s.z) + (room.random() - 0.5) * 0.24) }); }
       this.hold = dist(s, this.lost) < 34 && Math.abs(s.speed) < 1.6 ? this.hold + dt : Math.max(0, this.hold - dt * 2); if (this.hold >= 10) this.end(true, 'made');
     }
   }
-  end(won, why) { const me = this.room.here[0]; this.room.endRound(won ? me.slot : this.room.players.findIndex((p, i) => i !== me.slot), why); this.won = won; }
+  end(won, why) { const me = this.room.here[0]; if (won) this.room.left = remains(me); this.room.endRound(won ? me.slot : this.room.players.findIndex((p, i) => i !== me.slot), why); this.won = won; }
 
   view(p) {
     return { ms: { id: this.id, ...(this.goal ? { x: r2(this.goal.x), z: r2(this.goal.z), r: 60 } : this.from ? { x: r2(this.from.x), z: r2(this.from.z), r: 500 } : {}), ...(this.lost && (dist(this.lost, p.sub) < 200 || this.found) ? (this.found = { lost: [r2(this.lost.x), r2(this.lost.y), r2(this.lost.z), r2(this.lost.yaw)], hold: r2(this.hold / 10) }, { ...this.found, hold: r2(this.hold / 10) }) : {}) } };

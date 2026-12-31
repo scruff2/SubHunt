@@ -3,6 +3,7 @@ import { THERMOCLINE, CRUSH, LIMIT } from '../shared/world.js';
 import { Captain, NAMES } from './captain.js';
 import { Nature, WHALE } from './nature.js';
 import { Fleet } from './fleet.js';
+import { CHAPTERS, stocked, board } from '../shared/campaign.js';
 import { Treasure, Mission, rivalsIn, missionTime } from './quests.js';
 import { pickOptions, MISSIONS } from '../shared/options.js';
 import { EVERY, newEar, point, fool, overhear, listen } from './listen.js';
@@ -45,12 +46,14 @@ export class Room {
    * With `practice`, one player hunts stationary targets that never shoot back.
    * With 2 seats it is a duel. With 3 or 4 it is everyone for themselves: the last one afloat takes the round.
    * `options` are those of shared/options.js; with teams, odd and even seats fight each other. `solo` starts as soon as
-   * one player is ready, and keeps the game out of the lobby.
+   * one player is ready, and keeps the game out of the lobby. `chapter` is one of shared/campaign.js: `carry` is what was
+   * left of the submarine after the one before, and `pick` what she then took from the supply boat.
    */
-  constructor(code, world, random = Math.random, practice = false, seats = 2, { solo = false, mission = null, ...options } = {}) {
+  constructor(code, world, random = Math.random, practice = false, seats = 2, { solo = false, mission = null, chapter = null, carry = null, pick = null, ...options } = {}) {
+    const story = CHAPTERS[chapter]; if (story) { mission = story.mission; options = { fill: options.fill, time: story.time, weather: story.weather }; }
     options = pickOptions(options); if (options.mode === 'teams') seats = 4;
-    if (mission) { options = { ...options, mode: 'battle', ships: 'none', fill: rivalsIn(mission) ? options.fill : 'none' }; seats = 1 + rivalsIn(mission); solo = true; }
-    Object.assign(this, { code, world, random, practice, seats, solo, options, mission, treasure: options.mode === 'treasure', fill: options.fill === 'none' ? null : options.fill, teams: options.mode === 'teams', players: Array(seats).fill(null), tick: 0, time: 0, phase: 'waiting', timer: 0, round: 0, paused: false, held: false, still: 0, idle: 0 });
+    if (mission) { options = { ...options, mode: 'battle', ships: 'none', fill: !rivalsIn(mission) ? 'none' : options.fill === 'none' ? 'normal' : options.fill }; seats = 1 + rivalsIn(mission); solo = true; }
+    Object.assign(this, { code, world, random, practice, seats, solo, options, mission, chapter: story ? chapter : null, carry: story && chapter > 0 ? stocked(carry, pick) : null, left: null, treasure: options.mode === 'treasure', fill: options.fill === 'none' ? null : options.fill, teams: options.mode === 'teams', players: Array(seats).fill(null), tick: 0, time: 0, phase: 'waiting', timer: 0, round: 0, paused: false, held: false, still: 0, idle: 0 });
     // The number is public and finds the game in the lobby. The code is the secret in an invite link, which opens it without the password.
     this.number = 0; this.password = null; this.film = []; this.nature = null; this.fleet = null; this.quest = null;
     this.clearField();
@@ -96,7 +99,7 @@ export class Room {
     return p;
   }
 
-  welcome(p) { return { t: 'joined', code: this.code, token: p.token, slot: p.slot, map: this.world.index, password: this.password, opt: this.options, mission: this.mission }; }
+  welcome(p) { return { t: 'joined', code: this.code, token: p.token, slot: p.slot, map: this.world.index, password: this.password, opt: this.options, mission: this.mission, chapter: this.chapter }; }
 
   /** Starts once every seat is taken and every page is ready to play. */
   tryStart() { if ((this.here.length === this.seats || (this.solo && this.here.length)) && !this.fighting && this.here.every((p) => p.ready)) this.startMatch(); else this.announce(); }
@@ -106,7 +109,7 @@ export class Room {
   /** Puts a computer captain in every empty seat. */
   addCaptains() {
     const names = NAMES.filter((n) => !this.here.some((p) => p.name === n));
-    this.players.forEach((p, slot) => { if (p) return; const q = this.dummy(slot, names.splice(Math.floor(this.random() * names.length), 1)[0]); this.outfit(q); q.captain = new Captain(this, q, this.fill); q.send = (m) => q.captain.hear(m); });
+    this.players.forEach((p, slot) => { if (p) return; const q = this.dummy(slot, CHAPTERS[this.chapter]?.rival ?? names.splice(Math.floor(this.random() * names.length), 1)[0]); this.outfit(q); q.captain = new Captain(this, q, this.fill); q.send = (m) => q.captain.hear(m); });
   }
 
   addTarget(p) {
@@ -190,6 +193,7 @@ export class Room {
       mines: RULES.mines, decoys: RULES.decoys, pingWait: 0, burst: 0, exposed: 0, mineSight: 0, bump: 0, bearing: null, heard: new Map(), pinged: new Map(), fireWait: 0, mastUp: false, mastTime: 0, mastWait: 0,
       leak: 0, jam: 0, power: 0, scopeUp: false, ear: newEar(), ships: 0, lamp: p.bot ? this.options.time !== 'night' : p.lamp ?? true,
     });
+    if (this.carry && !p.bot) board(p, this.carry);
   }
 
   // ---- match flow ------------------------------------------------------------
@@ -206,7 +210,7 @@ export class Room {
   }
 
   startRound() {
-    this.round++; this.resumeTo = null; this.sweep = RULES.sweepTime;
+    this.round++; this.resumeTo = null; this.left = null; this.sweep = RULES.sweepTime;
     this.clearField();
     for (const p of this.here) this.outfit(p);
     this.film = []; this.reel = null;
@@ -257,7 +261,7 @@ export class Room {
     const seat = (p) => p && { name: p.name, wins: p.wins, connected: p.connected, ready: p.ready, rematch: p.rematch || !!p.bot, bot: p.bot ? 1 : 0, stats: p.stats, afloat: p.hull > 0 };
     for (const p of this.players) this.tell(p, {
       t: 'room', phase: this.phase, timer: r2(this.timer), round: this.round, paused: this.paused, held: this.held, alone: this.alone, seats: this.seats, host: this.host?.slot ?? null, players: this.players.map(seat),
-      opt: this.options, mission: this.mission, guard: this.fleet?.guard ?? null, solo: this.solo ? 1 : 0, last: this.phase === 'roundEnd' ? this.lastRound : null, result: this.phase === 'matchEnd' ? this.result : null,
+      opt: this.options, mission: this.mission, chapter: this.chapter, left: this.left, guard: this.fleet?.guard ?? null, solo: this.solo ? 1 : 0, last: this.phase === 'roundEnd' ? this.lastRound : null, result: this.phase === 'matchEnd' ? this.result : null,
     });
   }
 

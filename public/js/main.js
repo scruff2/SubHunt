@@ -5,6 +5,8 @@ import { Ocean } from './gfx/ocean.js';
 import { Net } from './net.js';
 import { Game } from './game.js';
 import { Hud, deg } from './hud.js';
+import { CAMPAIGN, CHAPTERS } from '../shared/campaign.js';
+import { Campaign, finished } from './campaign.js';
 import { addMatch, records, forget } from './record.js';
 import { Sound } from './audio.js';
 import { Station } from './station.js';
@@ -77,12 +79,13 @@ function onRoom(m) {
   if (m.phase === 'countdown' && !(before?.phase === 'countdown' && before.round === m.round)) { if (before?.round !== m.round || before?.phase !== 'play') { game.newRound(); station.clear(); sound.klaxon(); } }
   if (m.phase === 'countdown' || m.phase === 'matchEnd') game.stopReel(); if (m.phase === 'matchEnd' && before && before.phase !== 'matchEnd' && m.players[me]) note(m, me, others, ours);
   if (m.phase === 'waiting' && before?.phase !== 'waiting') game.newRound();
+  if (m.chapter != null && m.left) try { finished(captain(), m.chapter, m.left); } catch (e) { console.warn('The campaign could not be saved', e); }
   if (m.phase === 'waiting') showLobby(m, me);
   hud.hold('paused', m.paused ? `${others.find((p) => !p.connected)?.name ?? 'Your opponent'} lost the connection. Waiting for them…` : null, '');
   if (m.phase === 'roundEnd') {
     const { winner, reason } = m.last, won = ours(winner); const why = { enemy: won ? 'Enemy destroyed' : 'You were hit', ram: won ? 'You rammed them under' : 'They rammed you under', rock: won ? 'They wrecked on the rocks' : 'You wrecked on the rocks', pressure: won ? 'The deep crushed them' : 'The deep crushed your hull', time: won ? 'Time: your hull was stronger' : 'Time: their hull was stronger', charge: won ? 'The destroyer sank them' : "The destroyer's depth charges sank you", ship: won ? 'They ran into a ship' : 'You ran into a ship' }[reason];
     const artifacts = `${TREASURE.wins} artifacts brought home`, special = reason === 'convoy' ? (m.guard === null ? 'By freighters sunk' : won === ours(m.guard) ? 'The convoy got through' : 'The convoy is lost') : reason === 'treasure' ? artifacts : reason === 'time' && m.opt?.mode === 'treasure' ? 'Time: by artifacts brought home' : null;
-    if (m.mission) hud.banner(won ? 'Mission complete' : 'Mission failed', outcome(m, won, reason));
+    if (m.mission) hud.banner(won ? (m.chapter != null ? 'Chapter complete' : 'Mission complete') : 'Mission failed', outcome(m, won, reason));
     else if (special) hud.banner(winner === null ? 'Round drawn' : won ? (teams ? 'Your team wins the round' : 'Round won') : teams ? 'They win the round' : crowd ? `${m.players[winner]?.name ?? 'Nobody'} wins the round` : 'Round lost', special);
     else if (teams) hud.banner(winner === null ? 'Round drawn' : won ? 'Your team wins the round' : 'They win the round', reason === 'time' ? 'Time ran out' : winner === null ? 'No one was left afloat' : won ? 'Both enemies are down' : 'You are both down');
     else if (crowd) hud.banner(winner === null ? 'Round drawn' : won ? 'Round won' : `${m.players[winner]?.name ?? 'Nobody'} wins the round`, reason === 'time' ? (winner === null ? 'Time ran out with hulls equal' : 'Time: strongest hull') : winner === null ? 'No one was left afloat' : 'Last submarine afloat');
@@ -90,14 +93,14 @@ function onRoom(m) {
   } else if (m.phase !== 'countdown') hud.banner(null);
   if (m.phase === 'matchEnd') {
     const { winner, reason } = m.result, won = ours(winner); $('#result h2').textContent = winner === null ? 'A draw' : won ? 'Victory' : crowd && !teams ? `${m.players[winner]?.name ?? 'Nobody'} wins` : 'Defeat'; $('#result p').textContent = reason === 'left' ? (crowd ? 'Everyone else left the game.' : 'Your opponent left the game.') : winner === null ? (crowd ? 'No captain got the better of the rest.' : 'Neither captain got the better of the other.') : won ? 'The sea is yours.' : teams ? 'They hunted you both down.' : crowd ? 'The rest of you are on the sea floor.' : 'They hunted you down.';
-    if (m.mission) { $('#result h2').textContent = won ? 'Mission complete' : 'Mission failed'; $('#result p').textContent = outcome(m, won, reason); }
-    const t = $('#result table'), rows = [['Torpedoes fired', 'fired'], ['Hits', 'hits'], ['Damage dealt', 'damage'], ['Longest hit, m', 'longest'], ...(m.opt?.ships !== 'none' || m.mission ? [['Ships sunk', 'ships']] : [])]; t.replaceChildren(); if (foe || m.mission) for (const row of m.mission ? [['', 'You'], ...rows.map(([n, k]) => [n, m.players[me].stats[k]])] : [['', 'You', ...others.map((p) => p.name)], ['Rounds won', m.players[me].wins, ...others.map((p) => p.wins)], ...rows.map(([n, k]) => [n, m.players[me].stats[k], ...others.map((p) => p.stats[k])])]) { const tr = t.insertRow(); for (const c of row) tr.insertCell().textContent = c; }
-    const b = $('#rematch'); b.textContent = m.mission ? (won ? 'Play it again' : 'Try again') : !foe ? 'Wait for another opponent' : crowd ? (m.players[me].rematch ? `Waiting for ${names(others.filter((p) => !p.rematch))}` : 'Rematch') : m.players[me].rematch ? `Waiting for ${foe.name}` : foe.rematch && !foe.bot ? `Accept ${foe.name}'s rematch` : 'Rematch'; b.disabled = !!foe && m.players[me].rematch;
+    if (m.mission) { $('#result h2').textContent = won ? (m.chapter != null ? 'Chapter complete' : 'Mission complete') : 'Mission failed'; $('#result p').textContent = won && m.chapter != null ? CHAPTERS[m.chapter].won : outcome(m, won, reason); }
+    const t = $('#result table'), rows = [['Torpedoes fired', 'fired'], ['Hits', 'hits'], ['Damage dealt', 'damage'], ['Longest hit, m', 'longest'], ...(m.opt?.ships !== 'none' || m.mission ? [['Ships sunk', 'ships']] : [])]; t.replaceChildren(); if (foe || m.mission) for (const row of m.mission ? [['', 'You'], ...rows.map(([n, k]) => [n, m.players[me].stats[k]]), ...(m.left ? [['Hull left', m.left.hull + '%'], ['Torpedoes left', m.left.torpedoes]] : [])] : [['', 'You', ...others.map((p) => p.name)], ['Rounds won', m.players[me].wins, ...others.map((p) => p.wins)], ...rows.map(([n, k]) => [n, m.players[me].stats[k], ...others.map((p) => p.stats[k])])]) { const tr = t.insertRow(); for (const c of row) tr.insertCell().textContent = c; }
+    const b = $('#rematch'); b.textContent = m.mission ? (!won ? 'Try again' : m.chapter == null ? 'Play it again' : m.chapter + 1 < CHAPTERS.length ? 'Next chapter' : 'Finish') : !foe ? 'Wait for another opponent' : crowd ? (m.players[me].rematch ? `Waiting for ${names(others.filter((p) => !p.rematch))}` : 'Rematch') : m.players[me].rematch ? `Waiting for ${foe.name}` : foe.rematch && !foe.bot ? `Accept ${foe.name}'s rematch` : 'Rematch'; b.disabled = !!foe && m.players[me].rematch; b.onclick = won && m.chapter != null ? () => { acts.leave(); campaign.open(captain()); } : again;
   }
 }
 /** How a mission ended, in words. */
 function outcome(m, won, reason) {
-  if (won) return { gauntlet: 'You slipped through.', rescue: 'You found her in time. Help is on its way.', minefield: 'You are clear of the mines.', wolfpack: 'Two freighters are on the bottom.' }[m.mission];
+  if (won) return { gauntlet: 'You slipped through.', rescue: 'You found her in time. Help is on its way.', minefield: 'You are clear of the mines.', wolfpack: 'Two freighters are on the bottom.', duel: 'She is on the bottom.' }[m.mission];
   return { time: 'You ran out of time.', away: 'Too many freighters got away.', rock: 'You wrecked on the rocks.', pressure: 'The deep crushed your hull.', charge: "The destroyer's depth charges sank you.", ship: 'You ran into a ship.', left: 'The mission was broken off.' }[reason] ?? 'Your submarine was sunk.';
 }
 /** Writes a finished match into the captain's record. */
@@ -201,11 +204,17 @@ $('#startNow').onclick = (e) => { net.send({ t: 'start' }); e.target.blur(); };
 $('#create').onclick = () => { if (!/^([\p{L}\p{N}]{4,10})?$/u.test($('#newPassword').value.trim())) { $('#menuError').textContent = 'The password must be 4 to 10 letters or digits.'; return $('#newPassword').focus(); } start({ players: options.mode === 'teams' ? 4 : seats, password: $('#newPassword').value.trim(), options }); };
 $('#newPassword').onkeydown = (e) => { if (e.key === 'Enter') $('#create').click(); };
 for (const b of $$('[data-solo]')) b.onclick = () => { $('#alone').close(); const kind = b.dataset.solo, level = $('#skill').value, { mode, time, weather, ships } = options; store.set('skill', level); store.set('rivals', $('#rivals').value); start(kind === 'target' ? { practice: true, options: { time, weather } } : { solo: true, players: mode === 'teams' ? 4 : 1 + +$('#rivals').value, options: { mode, fill: level, time, weather, ships } }); };
-$('#missions').replaceChildren(...Object.entries(MISSIONS).map(([id, k]) => { const b = document.createElement('button'); b.append(Object.assign(document.createElement('b'), { textContent: k.name }), Object.assign(document.createElement('small'), { textContent: k.brief })); b.onclick = () => { $('#alone').close(); store.set('skill', $('#skill').value); start({ mission: id, options: { fill: $('#skill').value, time: options.time, weather: options.weather } }); }; return b; }));
+const SOLO = Object.entries(MISSIONS).filter(([, k]) => !k.story);
+$('#missions').replaceChildren(...SOLO.map(([id, k]) => { const b = document.createElement('button'); b.append(Object.assign(document.createElement('b'), { textContent: k.name }), Object.assign(document.createElement('small'), { textContent: k.brief })); b.onclick = () => { $('#alone').close(); store.set('skill', $('#skill').value); start({ mission: id, options: { fill: $('#skill').value, time: options.time, weather: options.weather } }); }; return b; }));
+/** The name progress is kept under. */
+const captain = () => $('#name').value.trim() || 'Captain 1';
+const campaign = new Campaign((chapter, carry, pick) => { const fill = $('#hardness').value; store.set('skill', fill); $('#skill').value = fill; start({ chapter, carry, pick, map: CHAPTERS[chapter].map, options: { fill } }); });
+$('#toCampaign b').textContent = `Campaign: ${CAMPAIGN.name}`; $('#toCampaign small').textContent = CAMPAIGN.blurb;
+$('#toCampaign').onclick = () => { $('#alone').close(); $('#hardness').value = $('#skill').value; campaign.open(captain()); };
 /** Fills in the captains' records. */
 function showRecord() {
   const list = records(), share = (a, b) => (b ? `${a} of ${b}` : 'none'), table = document.createElement('table'); $('#forget').hidden = !list.length; $('#forget').textContent = 'Erase';
-  for (const [i, row] of [['Captain', 'Won against people', 'Won against the computer', 'Submarines sunk', 'Ships sunk', 'Hit rate', 'Longest hit', 'Missions done'], ...list.map((r) => [r.name, share(r.peopleWon, r.people), share(r.computerWon, r.computer), r.sunk, r.ships, r.fired ? Math.round((100 * r.struck) / r.fired) + '%' : 'none', r.longest ? `${Math.round(r.longest)} m` : 'none', `${r.missions.length} of ${Object.keys(MISSIONS).length}`])].entries()) { const tr = table.insertRow(); for (const c of row) tr.append(Object.assign(document.createElement(i ? 'td' : 'th'), { textContent: c })); }
+  for (const [i, row] of [['Captain', 'Won against people', 'Won against the computer', 'Submarines sunk', 'Ships sunk', 'Hit rate', 'Longest hit', 'Missions done'], ...list.map((r) => [r.name, share(r.peopleWon, r.people), share(r.computerWon, r.computer), r.sunk, r.ships, r.fired ? Math.round((100 * r.struck) / r.fired) + '%' : 'none', r.longest ? `${Math.round(r.longest)} m` : 'none', `${r.missions.filter((id) => SOLO.some(([k]) => k === id)).length} of ${SOLO.length}`])].entries()) { const tr = table.insertRow(); for (const c of row) tr.append(Object.assign(document.createElement(i ? 'td' : 'th'), { textContent: c })); }
   $('#book').replaceChildren(list.length ? table : Object.assign(document.createElement('p'), { textContent: 'Nothing yet. Finish a match and it appears here.' }));
 }
 $('#forget').onclick = (e) => { if (e.target.textContent === 'Erase') { e.target.textContent = 'Erase every record?'; return; } forget(); showRecord(); };
@@ -236,10 +245,11 @@ function invite(code) {
 }
 $('#decline').onclick = () => { history.replaceState(null, '', location.pathname); $('#menuError').textContent = ''; invite(null); };
 $('#copy').onclick = async () => { const link = location.href; try { await navigator.clipboard.writeText(link); $('#copy').textContent = 'Link copied'; } catch { prompt('Copy this link:', link); } setTimeout(() => ($('#copy').textContent = 'Copy invite link'), 2500); };
-$('#rematch').onclick = () => net.send({ t: room?.players.some((p, i) => p && i !== game.slot) ? 'rematch' : 'wait' });
+/** Another go. With nobody else left in an ordinary match, that means waiting for someone. */
+const again = () => net.send({ t: room?.mission || room?.players.some((p, i) => p && i !== game.slot) ? 'rematch' : 'wait' }); $('#rematch').onclick = again;
 const acts = {
   quality() { const q = LEVELS[(LEVELS.indexOf(ocean.pipeline.name) + 1) % 3]; store.set('quality', q); setQuality(q); }, sound() { sound.next(); labels(); }, resume() { $('#pause').close(); },
-  leave() { net.leave(); history.replaceState(null, '', location.pathname); toMenu(); },
+  leave() { net.leave(); history.replaceState(null, '', location.pathname); toMenu(); invite(null); },
 };
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-act],[data-open]'); if (!b) return; if (b.dataset.act) acts[b.dataset.act](); else { fromMenu = $('#pause').open && b.dataset.open === 'help'; $('#pause').close(); if (b.dataset.open === 'record') showRecord(); const box = $('#' + b.dataset.open); box.showModal(); box.scrollTop = 0; } b.blur(); });
 
@@ -283,7 +293,7 @@ function frame(now) {
     // A battered one does so anywhere.
     const weak = m && m.hull > 0 && m.hull < 45; if ((s.y < -110 || weak) && go && (creak -= go) < 0) { sound.creak(); creak = (4 + Math.random() * 12) * Math.min(s.y < -110 ? Math.max(0.6, 3.4 + s.y / 75) : 9, weak ? 0.6 + m.hull / 40 : 9); }
     if (m) { const ready = m.tubes.filter((x) => x === 0).length; if (ready > tubes && game.live) sound.loaded(); tubes = ready; }
-    if (m) { for (const c of m.c) if (!contacts.has(c.id)) { contacts.add(c.id); sound.contact(game.sideOf(c.b)); } contacts = new Set(m.c.map((c) => c.id)); if (m.ph === 'countdown' && room?.phase === 'countdown') hud.banner(String(Math.max(1, Math.ceil(m.tm))), room?.mission ? MISSIONS[room.mission].name : `Round ${room?.round ?? 1}`); }
+    if (m) { for (const c of m.c) if (!contacts.has(c.id)) { contacts.add(c.id); sound.contact(game.sideOf(c.b)); } contacts = new Set(m.c.map((c) => c.id)); if (m.ph === 'countdown' && room?.phase === 'countdown') hud.banner(String(Math.max(1, Math.ceil(m.tm))), room?.chapter != null ? `Chapter ${room.chapter + 1}: ${CHAPTERS[room.chapter].title}` : room?.mission ? MISSIONS[room.mission].name : `Round ${room?.round ?? 1}`); }
   } else { showcase(now / 1000, dt); sound.frame(null, dt); }
   hurt *= Math.exp(-1.5 * dt); const low = game?.latest && !game.ghost && game.latest.hull < 30 ? 0.16 + 0.1 * Math.sin(now / 260) : 0; ocean.render(go, { hurt: Math.max(hurt, low) }); ocean.pipeline.adapt();
 }
@@ -291,7 +301,7 @@ requestAnimationFrame(frame);
 
 const invited = new URLSearchParams(location.search).get('room')?.toUpperCase();
 pickMap(0); invite(invited);
-const again = sessionStorage.getItem(AGAIN); sessionStorage.removeItem(AGAIN);
-if (again) { renewed = true; request(JSON.parse(again)); }
+const redo = sessionStorage.getItem(AGAIN); sessionStorage.removeItem(AGAIN);
+if (redo) { renewed = true; request(JSON.parse(redo)); }
 else if (invited && net.seat?.code === invited) net.open({ t: 'resume', ...net.seat });
 if (location.hostname === 'localhost') window.subhunt = { get game() { return game; }, ocean, hud, net, station };

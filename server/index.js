@@ -14,6 +14,7 @@ import { DT } from '../shared/sim.js';
 import { Room } from './room.js';
 import { LEVELS } from './captain.js';
 import { MISSIONS } from '../shared/options.js';
+import { CHAPTERS } from '../shared/campaign.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.mp3': 'audio/mpeg' };
@@ -130,7 +131,8 @@ export function startServer({ port = 8090, host = '0.0.0.0', base = '/subhunt', 
         if (rooms.size >= maxRooms) return fail('The server is full. Try again in a few minutes.');
         const code = newCode(), password = typeof m.password === 'string' ? m.password.trim() : '';
         if (password && !PASSWORD.test(password)) return fail('The password must be 4 to 10 letters or digits.');
-        room = new Room(code, worlds[Number.isInteger(m.map) && worlds[m.map] ? m.map : 0], Math.random, m.practice === true, m.practice !== true && [3, 4].includes(m.players) ? m.players : 2, { ...(m.options ?? {}), solo: m.solo === true && Object.hasOwn(LEVELS, String(m.options?.fill)), mission: typeof m.mission === 'string' && Object.hasOwn(MISSIONS, m.mission) ? m.mission : null });
+        const chapter = m.practice !== true && Number.isInteger(m.chapter) && Object.hasOwn(CHAPTERS, m.chapter) ? m.chapter : null;
+        room = new Room(code, worlds[chapter !== null ? CHAPTERS[chapter].map : Number.isInteger(m.map) && worlds[m.map] ? m.map : 0], Math.random, m.practice === true, m.practice !== true && [3, 4].includes(m.players) ? m.players : 2, { ...(m.options ?? {}), chapter, carry: m.carry, pick: m.pick, solo: m.solo === true && Object.hasOwn(LEVELS, String(m.options?.fill)), mission: typeof m.mission === 'string' && Object.hasOwn(MISSIONS, m.mission) && !MISSIONS[m.mission].story ? m.mission : null });
         room.number = newNumber(); room.password = (!room.practice && password) || null;
         rooms.set(code, room);
         me = room.join(cleanName(m.name, 'Captain 1'), send, false);

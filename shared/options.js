@@ -17,7 +17,7 @@ export const TREASURE = { wins: 3, reach: 20, speed: 4.2, home: 45, back: 8 };
 export const MISSIONS = {
   gauntlet: { name: 'Run the gauntlet', brief: 'Cross the field to the green circle on your chart. Two submarines and a destroyer patrol the way. You need not fight them.', goal: 'Reach the green circle', rivals: 2, time: 600 },
   rescue: { name: 'Lost submarine', brief: 'A crippled submarine lies on the bottom, tapping on its hull. Follow the sound, then stop beside it for ten seconds. An enemy is searching for it too.', goal: 'Find the lost submarine', rivals: 1, time: 600 },
-  minefield: { name: 'Out of the minefield', brief: 'You are in the middle of a minefield. Get 500 m away. A ping (Q) shows the mines near you for a few seconds.', goal: 'Get clear of the minefield', rivals: 0, time: 480 },
+  minefield: { name: 'Out of the minefield', brief: 'Rings of mines are laid round you, closed from the surface to the sea floor. Each ring has one gap, and the gaps face different ways. A ping (Q) shows the mines within 300 m for a few seconds, but a destroyer may hear it. Get 500 m away.', goal: 'Get clear of the minefield', rivals: 0, time: 600 },
   wolfpack: { name: 'Wolf pack of one', brief: 'Three freighters are crossing with a destroyer. Sink two before they leave.', goal: 'Sink two freighters', rivals: 0, time: 600 },
   // Only in the campaign: against the usual computer captain this is an ordinary duel.
   duel: { name: 'The duel', brief: 'One enemy submarine. Sink her before your time is up.', goal: 'Sink the enemy submarine', rivals: 1, time: 600, story: true },

@@ -4,6 +4,7 @@ import { Captain, NAMES } from './captain.js';
 import { Nature, WHALE } from './nature.js';
 import { Fleet } from './fleet.js';
 import { CHAPTERS, stocked, board } from '../shared/campaign.js';
+import { FIELDS } from './minefield.js';
 import { Treasure, Mission, rivalsIn, missionTime } from './quests.js';
 import { pickOptions, MISSIONS } from '../shared/options.js';
 import { EVERY, newEar, point, fool, overhear, listen } from './listen.js';
@@ -52,8 +53,9 @@ export class Room {
   constructor(code, world, random = Math.random, practice = false, seats = 2, { solo = false, mission = null, chapter = null, carry = null, pick = null, ...options } = {}) {
     const story = CHAPTERS[chapter]; if (story) { mission = story.mission; options = { fill: options.fill, time: story.time, weather: story.weather }; }
     options = pickOptions(options); if (options.mode === 'teams') seats = 4;
+    const level = Object.hasOwn(FIELDS, String(options.fill)) ? options.fill : 'normal';
     if (mission) { options = { ...options, mode: 'battle', ships: 'none', fill: !rivalsIn(mission) ? 'none' : options.fill === 'none' ? 'normal' : options.fill }; seats = 1 + rivalsIn(mission); solo = true; }
-    Object.assign(this, { code, world, random, practice, seats, solo, options, mission, chapter: story ? chapter : null, carry: story && chapter > 0 ? stocked(carry, pick) : null, left: null, treasure: options.mode === 'treasure', fill: options.fill === 'none' ? null : options.fill, teams: options.mode === 'teams', players: Array(seats).fill(null), tick: 0, time: 0, phase: 'waiting', timer: 0, round: 0, paused: false, held: false, still: 0, idle: 0 });
+    Object.assign(this, { code, world, random, practice, seats, solo, options, mission, level, chapter: story ? chapter : null, carry: story && chapter > 0 ? stocked(carry, pick) : null, left: null, treasure: options.mode === 'treasure', fill: options.fill === 'none' ? null : options.fill, teams: options.mode === 'teams', players: Array(seats).fill(null), tick: 0, time: 0, phase: 'waiting', timer: 0, round: 0, paused: false, held: false, still: 0, idle: 0 });
     // The number is public and finds the game in the lobby. The code is the secret in an invite link, which opens it without the password.
     this.number = 0; this.password = null; this.film = []; this.nature = null; this.fleet = null; this.quest = null;
     this.clearField();
@@ -560,7 +562,7 @@ export class Room {
       this.hurt(p, damage * share, by, cause);
     }
     const by = this.players[owner]; if (struck && shot && by) { by.stats.struck++; by.stats.longest = Math.max(by.stats.longest, Math.round(dist(shot.from, at))); }
-    for (const m of this.mines) if (!m.dead && dist(m, at) < blast) m.dead = true;
+    for (const m of this.mines) if (!m.dead && dist(m, at) < Math.min(blast, m.trigger ?? blast)) m.dead = true;
   }
 
   stepTorpedoes(dt) {
@@ -598,10 +600,10 @@ export class Room {
   stepMines(dt) {
     for (const m of this.mines) {
       m.age += dt;
-      if (m.age > MINE.arm && this.here.some((q) => this.hostile(m.owner, q) && q.hull > 0 && hullDistance(m, q.sub) < MINE.trigger && this.world.clear(m, q.sub)) || (m.age > MINE.arm && m.owner !== null && this.fleet?.prey(m.owner).some((s) => hullDistance(m, s, HULLS[s.kind].half) < MINE.trigger))) m.dead = true;
+      if (m.age > MINE.arm && this.here.some((q) => this.hostile(m.owner, q) && q.hull > 0 && hullDistance(m, q.sub) < (m.trigger ?? MINE.trigger) && this.world.clear(m, q.sub)) || (m.age > MINE.arm && m.owner !== null && this.fleet?.prey(m.owner).some((s) => hullDistance(m, s, HULLS[s.kind].half) < MINE.trigger))) m.dead = true;
     }
     // Exploding mines can set off others, so keep going until nothing new goes off.
-    for (let m; (m = this.mines.find((q) => q.dead && !q.done));) { m.done = true; this.explode(m, MINE.blast, MINE.damage, m.owner); }
+    for (let m; (m = this.mines.find((q) => q.dead && !q.done));) { m.done = true; this.explode(m, m.blast ?? MINE.blast, m.damage ?? MINE.damage, m.owner); }
     this.mines = this.mines.filter((m) => !m.dead);
   }
 

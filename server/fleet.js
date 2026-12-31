@@ -66,6 +66,9 @@ export class Fleet {
     this.ships.push({ id, kind, x: at.x, y: -2.5, z: at.z, yaw: at.yaw, pitch: 0, speed: K.cruise, hull: K.hull, contactId: K.letter + (10 + (id * 37) % 90), pinged: 0, fires: [], fix: null, ping: 6 + room.random() * 6, racks: 0, wait: 0, goal: null, ...extra });
   }
 
+  /** Starts the lone destroyer at the place on her route that is nearest to `d` metres from a point. */
+  standOff(from, d) { const [s] = this.ships; if (!s) return; let best = null; for (let t = 0; t <= lengthOf(this.route); t += 40) { const at = along(this.route, t), off = Math.abs(flat(at, from) - d); if (!best || off < best.off) best = { off, at }; } Object.assign(s, { x: best.at.x, z: best.at.z, yaw: best.at.yaw }); }
+
   /** Whether ships are on the same side as the captain in this seat. */
   friendly(slot) { return this.guard !== null && this.room.side(slot) === this.guard; }
   /** Ships a captain may fire at. */

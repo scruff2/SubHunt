@@ -20,7 +20,7 @@ function sail(chapter, carry, pick, seed = 5) {
 /** Brings a chapter to its happy end without a fight. */
 async function win(d) {
   const { room, me } = d, q = room.quest; for (const r of room.here.slice(1)) r.captain.step = () => {}; if (room.fleet) room.fleet.hunt = () => {}; room.nature.whales = [];
-  if (q.id === 'gauntlet') Object.assign(me.sub, q.goal); if (q.id === 'minefield') { room.mines = []; Object.assign(me.sub, { x: q.from.x + (q.from.x > 0 ? -520 : 520), z: q.from.z, y: -30 }); } if (q.id === 'rescue') Object.assign(me.sub, q.lost, { y: q.lost.y + 14 });
+  if (q.id === 'gauntlet') Object.assign(me.sub, q.goal); if (q.id === 'minefield') { room.mines = []; room.fleet = null; Object.assign(me.sub, { x: q.from.x + (q.from.x > 0 ? -520 : 520), z: q.from.z, y: -30 }); } if (q.id === 'rescue') Object.assign(me.sub, q.lost, { y: q.lost.y + 14 });
   if (q.id === 'wolfpack') for (const f of room.fleet.ships.filter((o) => o.kind === 'freighter').slice(0, 2)) { f.hull = 1; room.explode({ x: f.x, y: -3, z: f.z }, 27, 38, 0); }
   if (q.id === 'duel') room.hurt(room.here[1], 999, me, 'enemy');
   await run(room, 14, () => room.phase === 'roundEnd');

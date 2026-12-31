@@ -5,6 +5,7 @@ import { remains } from '../shared/campaign.js';
 import { LIMIT } from '../shared/world.js';
 import { Captain } from './captain.js';
 import { Fleet } from './fleet.js';
+import { FIELDS, minefield } from './minefield.js';
 
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z), dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z), r2 = (v) => Math.round(v * 100) / 100;
 
@@ -70,11 +71,8 @@ export class Mission {
       let at = open(620, 900, me.sub); at = { ...at, y: world.floorBelow(at.x, at.y, at.z) + 3.4 }; this.goal = null; this.lost = { ...at, yaw: random() * 6.283 };
       for (const q of rivals) place(q, open(200, 420, at), random() * 6.283);
     } else if (id === 'minefield') {
-      const at = open(0, 420); place(me, at, random() * 6.283); this.from = at;
-      for (let n = 0; n < 6000 && room.mines.length < 90; n++) {
-        const a = random() * 6.283, r = 85 + Math.sqrt(random()) * 330, x = at.x + Math.sin(a) * r, z = at.z + Math.cos(a) * r, m = { x, z, y: Math.max(world.topAt(x, z) + 9, at.y + (random() - 0.5) * 110) };
-        if (m.y > -9 || Math.max(Math.abs(x), Math.abs(z)) > LIMIT || world.sample(x, m.y, z) < 6 || room.mines.some((q) => dist(q, m) < 40)) continue; room.mines.push({ id: room.nextId++, owner: null, ...m, age: 9 });
-      }
+      const plan = FIELDS[room.level], { at, mines, way } = minefield(world, () => open(0, 420), plan, random); this.from = at; this.way = way;
+      place(me, at, random() * 6.283); room.mines = mines.map((m) => ({ id: room.nextId++, owner: null, age: 9, ...m })); if (plan.destroyer) { room.fleet = new Fleet(room, false, 1); room.fleet.standOff(at, 620); }
     } else if (id === 'wolfpack') room.fleet = new Fleet(room, true, 1);
     for (const q of rivals) q.captain?.reset();
   }

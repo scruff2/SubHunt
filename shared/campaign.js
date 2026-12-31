@@ -11,7 +11,7 @@ export const CAMPAIGN = {
  * that come aboard at the end. `won` is read once it is over. */
 export const CHAPTERS = [
   { title: 'The locked harbour', mission: 'minefield', map: 0, time: 'day', weather: 'calm',
-    story: 'War came in the night, and so did a minelayer. The anchorage on the Coral Shelf is sealed, with the whole flotilla asleep inside it. Only your boat, the Kestrel, has a crew aboard and her engines warm. Find a way out through the mines.',
+    story: 'War came in the night, and so did a minelayer. The anchorage on the Coral Shelf is sealed, with the whole flotilla asleep inside it. Only your boat, the Kestrel, has a crew aboard and her engines warm. The mines are laid in rings, from the surface to the bottom, but a minelayer needs a way out too: each ring has one gap. A ping will show you the mines around you. It will also tell the destroyer waiting outside that somebody is awake.',
     won: 'The last mine slides by and there is open water ahead. An hour later the radio room picks up a faint signal. Your sister boat, the Heron, is overdue.' },
   { title: 'Someone is knocking', mission: 'rescue', map: 2, time: 'dusk', weather: 'calm', gift: 4,      // each freighter in the next chapter takes three hits
     story: 'The Heron went down among the Cathedral Seamounts. Nobody expected survivors, but a fishing boat has heard hammering from below. Follow the sound and stop beside her, so the divers can bring her crew across. An enemy boat has heard it too.',

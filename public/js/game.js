@@ -19,7 +19,7 @@ export class Game {
     this.prev = { ...this.sub }; this.shown = { ...this.sub }; this.phase = 'waiting'; this.teams = false; this.torpedoTrail = new Map(); this.hulks = []; this.ships = []; this.whales = []; this.look = null; this.reel = null; this.lastReel = null; this.tube = { yaw: 0, tilt: 0, power: 1.5 };
   }
 
-  get live() { return ['play', 'waiting', 'practice', 'roundEnd'].includes(this.phase) && !this.paused; }
+  get live() { return ['play', 'waiting', 'practice', 'roundEnd'].includes(this.phase) && !this.paused && !this.held; }
   /** Whether a seat belongs to a partner of ours. */
   friend(slot) { return !!this.teams && slot !== this.slot && slot % 2 === this.slot % 2; }
   get latest() { return this.snaps[this.snaps.length - 1]; }
@@ -222,12 +222,14 @@ export class Game {
   }
 
   /** The latest radio report while it is still worth showing: { x, z, fade }. */
-  get report() { const left = this.radio ? this.radio.until - performance.now() / 1000 : 0; return left > 0 ? { ...this.radio, fade: Math.min(1, left / 8) } : null; }
+  get report() { const left = this.radio ? this.radio.until - (this.held ? this.since : performance.now() / 1000) : 0; return left > 0 ? { ...this.radio, fade: Math.min(1, left / 8) } : null; }
 
   drag(dx, dy) {
     if (this.scoped) { const k = 0.0026 / this.tube.power; this.tube.yaw = wrapAngle(this.tube.yaw - dx * k); this.tube.tilt = Math.max(-0.12, Math.min(0.5, this.tube.tilt - dy * k)); return; }
     this.view.dragYaw -= dx * 0.005; this.view.dragPitch = Math.max(-0.9, Math.min(1.25, this.view.dragPitch + dy * 0.004)); this.view.homing = false; }
   /** Swings the camera back to its usual place behind the sub. */
+  /** Stands still while the menu is open; what fades with time is put off until it closes. */
+  freeze(on) { const now = performance.now() / 1000; if (on && !this.held) { this.since = now; this.keys.clear(); } else if (!on && this.held && this.radio) this.radio.until += now - this.since; this.held = on; }
   resetView() { if (this.scoped) { this.tube.yaw = this.shown.yaw; this.tube.tilt = 0; return; } this.view.homing = true; this.view.dragYaw = wrapAngle(this.view.dragYaw); }
   zoom(d) { if (this.scoped) { this.tube.power = Math.max(1.5, Math.min(8, this.tube.power * (d > 0 ? 0.8 : 1.25))); return; } this.view.homing = false; this.view.dist = Math.max(20, Math.min(75, this.view.dist * (d > 0 ? 1.1 : 0.91))); }
 

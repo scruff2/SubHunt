@@ -64,12 +64,16 @@ station = new Station(net);
 function board(m) {
   if (game?.net === net && game.slot === m.slot && game.world === ocean.world) return;
   game = new Game(ocean, net, m.slot); game.onBoom = (b) => onEvent({ e: 'boom', ...b }); game.gale = m.opt?.weather === 'storm'; ocean.setSky(m.opt?.time, m.opt?.weather); if (m.mission || (m.opt?.ships ?? 'none') !== 'none') ocean.prepareAbove(); net.send({ t: 'lamp', on: true }); game.onSettle = (w) => sound.settle(Math.hypot(w.x - game.eye.x, w.y - game.eye.y, w.z - game.eye.z), w === game.wrecks[game.slot] ? 0 : game.side(w.x, w.z)); contacts.clear(); station.clear(); station.toggle(false); document.body.className = 'playing'; $('#hud').hidden = false; $('#menuError').textContent = ''; $('#create').disabled = $('#solo').disabled = false;
-  $('#howJoin').replaceChildren(document.createElement('span'), ...(m.password ? [' The password is ', Object.assign(document.createElement('strong'), { textContent: m.password }), '; the link works without it.'] : [])); history.replaceState(null, '', `?room=${m.code}`); hud.timed = []; hud.held.clear(); if (room) onRoom(room); document.activeElement?.blur();
+  $('#howJoin').replaceChildren(document.createElement('span'), ...(m.password ? [' The password is ', Object.assign(document.createElement('strong'), { textContent: m.password }), '; the link works without it.'] : [])); history.replaceState(null, '', `?room=${m.code}`); hud.timed = []; hud.since = null; hud.held.clear(); if (room) onRoom(room); document.activeElement?.blur();
 }
+
+/** The menu, or the help opened from it. */
+let fromMenu = false; const reading = () => $('#pause').open || (fromMenu && $('#help').open);
+for (const id of ['#pause', '#help']) $(id).addEventListener('close', () => { if (reading()) return; fromMenu = false; if (game) net.send({ t: 'hold', on: false }); });
 
 function onRoom(m) {
   const before = room; room = m; if (!game) return; const me = game.slot, others = m.players.filter((p, i) => p && i !== me), teams = m.opt?.mode === 'teams', ours = (n) => n === me || (teams && n !== null && n % 2 === me % 2), [foe] = others, crowd = m.seats > 2, names = (list) => new Intl.ListFormat('en').format(list.map((p) => p.name));
-  game.teams = teams; ocean.colours(teams); game.paused = m.paused; hud.names(m, me); $('#lobby').hidden = m.phase !== 'waiting'; $('#practice').hidden = m.phase !== 'practice'; $('#result').hidden = m.phase !== 'matchEnd';
+  game.teams = teams; ocean.colours(teams); game.paused = m.paused; game.freeze(!!m.held); hud.freeze(!!m.held); $('#pause p').textContent = m.alone ? 'The game is paused.' : 'The match keeps running.'; if (m.alone && !m.held && reading()) net.send({ t: 'hold', on: true }); hud.names(m, me); $('#lobby').hidden = m.phase !== 'waiting'; $('#practice').hidden = m.phase !== 'practice'; $('#result').hidden = m.phase !== 'matchEnd';
   if (m.phase === 'countdown' && !(before?.phase === 'countdown' && before.round === m.round)) { if (before?.round !== m.round || before?.phase !== 'play') { game.newRound(); station.clear(); sound.klaxon(); } }
   if (m.phase === 'countdown' || m.phase === 'matchEnd') game.stopReel(); if (m.phase === 'matchEnd' && before && before.phase !== 'matchEnd' && m.players[me]) note(m, me, others, ours);
   if (m.phase === 'waiting' && before?.phase !== 'waiting') game.newRound();
@@ -237,7 +241,7 @@ const acts = {
   quality() { const q = LEVELS[(LEVELS.indexOf(ocean.pipeline.name) + 1) % 3]; store.set('quality', q); setQuality(q); }, sound() { sound.next(); labels(); }, resume() { $('#pause').close(); },
   leave() { net.leave(); history.replaceState(null, '', location.pathname); toMenu(); },
 };
-document.addEventListener('click', (e) => { const b = e.target.closest('[data-act],[data-open]'); if (!b) return; if (b.dataset.act) acts[b.dataset.act](); else { $('#pause').close(); if (b.dataset.open === 'record') showRecord(); const box = $('#' + b.dataset.open); box.showModal(); box.scrollTop = 0; } b.blur(); });
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-act],[data-open]'); if (!b) return; if (b.dataset.act) acts[b.dataset.act](); else { fromMenu = $('#pause').open && b.dataset.open === 'help'; $('#pause').close(); if (b.dataset.open === 'record') showRecord(); const box = $('#' + b.dataset.open); box.showModal(); box.scrollTop = 0; } b.blur(); });
 
 // ---- controls --------------------------------------------------------------------------
 const HELD = ['KeyA', 'KeyD', 'KeyR', 'KeyF', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'], ACTION = { Space: 'fire', KeyQ: 'ping', KeyE: 'mine', KeyX: 'decoy', KeyC: 'mast', KeyP: 'scope' };
@@ -252,7 +256,7 @@ addEventListener('keydown', (e) => {
     if (e.code === 'KeyP' && game.latest && !game.latest.pv) { const block = mastBlock(game.shown); if (block) hud.say(block === 'deep' ? `Periscope: rise to ${RULES.mastDepth} m first` : 'Periscope: slow to Silent first', '', 2.5); }
     if (e.code === 'Space' && !game.latest?.tubes.includes(0)) hud.say(game.latest?.tubes.every((t) => t < 0) ? 'No torpedoes left. Find supplies.' : 'Reloading', '', 1.5); }
   else if (e.code === 'KeyL') { game.lamp = !game.lamp; net.send({ t: 'lamp', on: game.lamp }); } else if (e.code === 'KeyK') { if (game.reel) game.stopReel(); else if (game.lastReel && ['practice', 'roundEnd', 'matchEnd'].includes(game.phase)) game.play(game.lastReel); } else if (e.code === 'KeyV') game.resetView(); else if (e.code === 'KeyZ') { if (game.latest && !game.scoped && !game.reel) station.toggle(); else if (game.scoped) hud.say('Lower the periscope (P) to listen', '', 2.5); } else if (e.code === 'KeyM') $('#chart').hidden = !$('#chart').hidden; else if (e.code === 'KeyH') $('#help').showModal();
-  else if (e.code === 'Escape') { if (!$('#chart').hidden) $('#chart').hidden = true; else if (station.open) station.toggle(false); else $('#pause').showModal(); e.preventDefault(); }
+  else if (e.code === 'Escape') { if (!$('#chart').hidden) $('#chart').hidden = true; else if (station.open) station.toggle(false); else { $('#pause').showModal(); net.send({ t: 'hold', on: true }); } e.preventDefault(); }
 });
 // Browsers keep a page silent until it is touched, and a reload mid-match starts that over.
 for (const t of ['pointerdown', 'keydown']) addEventListener(t, () => sound.start(), true);
@@ -270,18 +274,18 @@ function showcase(t, dt) {
 }
 let last = performance.now();
 function frame(now) {
-  requestAnimationFrame(frame); const ms = now - last, dt = Math.min(0.1, ms / 1000); last = now; if (!ocean.world) return;
+  requestAnimationFrame(frame); const ms = now - last, dt = Math.min(0.1, ms / 1000); last = now; if (!ocean.world) return; const go = game?.held ? 0 : dt;
   if (game && game.world === ocean.world) {
     if (station.open && (game.ghost || game.reel || game.scoped)) station.toggle(false); game.trace = game.ghost ? null : station.mark; game.tuned = station.beam?.n && !game.ghost ? station.beam.b : null;
-    game.update(dt); ocean.lookout = hud.picture(game.lookout); if (game.latest) { hud.update(game, ocean.camera); if (!$('#chart').hidden) hud.chart(game); station.draw(game.shown); }
-    const m = game.latest, s = game.shown; sound.frame({ ...game.heard(), beam: station.sound }, dt); if (hud.danger && (beep -= dt) < 0) { sound.alarm(); beep = Math.max(0.28, Math.min(1.2, hud.danger / 170)); }
+    game.update(go); ocean.lookout = hud.picture(game.lookout); if (game.latest) { hud.update(game, ocean.camera); if (!$('#chart').hidden) hud.chart(game); station.draw(game.shown); }
+    const m = game.latest, s = game.shown; sound.frame(game.held ? null : { ...game.heard(), beam: station.sound }, dt); if (hud.danger && (beep -= go) < 0) { sound.alarm(); beep = Math.max(0.28, Math.min(1.2, hud.danger / 170)); }
     // The hull starts to complain at 110 m, and more often the deeper she goes.
     // A battered one does so anywhere.
-    const weak = m && m.hull > 0 && m.hull < 45; if ((s.y < -110 || weak) && (creak -= dt) < 0) { sound.creak(); creak = (4 + Math.random() * 12) * Math.min(s.y < -110 ? Math.max(0.6, 3.4 + s.y / 75) : 9, weak ? 0.6 + m.hull / 40 : 9); }
+    const weak = m && m.hull > 0 && m.hull < 45; if ((s.y < -110 || weak) && go && (creak -= go) < 0) { sound.creak(); creak = (4 + Math.random() * 12) * Math.min(s.y < -110 ? Math.max(0.6, 3.4 + s.y / 75) : 9, weak ? 0.6 + m.hull / 40 : 9); }
     if (m) { const ready = m.tubes.filter((x) => x === 0).length; if (ready > tubes && game.live) sound.loaded(); tubes = ready; }
     if (m) { for (const c of m.c) if (!contacts.has(c.id)) { contacts.add(c.id); sound.contact(game.sideOf(c.b)); } contacts = new Set(m.c.map((c) => c.id)); if (m.ph === 'countdown' && room?.phase === 'countdown') hud.banner(String(Math.max(1, Math.ceil(m.tm))), room?.mission ? MISSIONS[room.mission].name : `Round ${room?.round ?? 1}`); }
   } else { showcase(now / 1000, dt); sound.frame(null, dt); }
-  hurt *= Math.exp(-1.5 * dt); const low = game?.latest && !game.ghost && game.latest.hull < 30 ? 0.16 + 0.1 * Math.sin(now / 260) : 0; ocean.render(dt, { hurt: Math.max(hurt, low) }); ocean.pipeline.adapt();
+  hurt *= Math.exp(-1.5 * dt); const low = game?.latest && !game.ghost && game.latest.hull < 30 ? 0.16 + 0.1 * Math.sin(now / 260) : 0; ocean.render(go, { hurt: Math.max(hurt, low) }); ocean.pipeline.adapt();
 }
 requestAnimationFrame(frame);
 

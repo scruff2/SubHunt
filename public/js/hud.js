@@ -21,10 +21,12 @@ export class Hud {
 
   // ---- messages ---------------------------------------------------------------
   /** A passing message. It replaces any earlier one of the same kind. */
+  /** Messages on show when the game stops stay, and get the rest of their time when it goes on. */
+  freeze(on) { const now = performance.now(); if (on) this.since ??= now; else if (this.since) { for (const a of this.timed) a.until += now - this.since; this.since = null; } }
   say(text, kind = '', seconds = 3) { this.timed = this.timed.filter((a) => a.kind !== kind); this.timed.push({ text, kind, until: performance.now() + seconds * 1000 }); if (this.timed.length > 3) this.timed.shift(); }
   hold(key, text, kind = 'bad') { if (text) this.held.set(key, { text, kind }); else this.held.delete(key); }
   alerts() {
-    const now = performance.now(); this.timed = this.timed.filter((a) => a.until > now); const all = [...this.held.values(), ...this.timed.filter((a) => a.kind !== 'bad' || !this.held.has('torpedo'))], key = all.map((a) => a.kind + a.text).join('|');
+    const now = this.since ?? performance.now(); this.timed = this.timed.filter((a) => a.until > now); const all = [...this.held.values(), ...this.timed.filter((a) => a.kind !== 'bad' || !this.held.has('torpedo'))], key = all.map((a) => a.kind + a.text).join('|');
     if (key === this.alertKey) return; this.alertKey = key; $('#alerts').replaceChildren(...all.map((a) => Object.assign(document.createElement('div'), { textContent: a.text, className: a.kind })));
   }
 

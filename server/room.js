@@ -50,7 +50,7 @@ export class Room {
   constructor(code, world, random = Math.random, practice = false, seats = 2, { solo = false, mission = null, ...options } = {}) {
     options = pickOptions(options); if (options.mode === 'teams') seats = 4;
     if (mission) { options = { ...options, mode: 'battle', ships: 'none', fill: rivalsIn(mission) ? options.fill : 'none' }; seats = 1 + rivalsIn(mission); solo = true; }
-    Object.assign(this, { code, world, random, practice, seats, solo, options, mission, treasure: options.mode === 'treasure', fill: options.fill === 'none' ? null : options.fill, teams: options.mode === 'teams', players: Array(seats).fill(null), tick: 0, time: 0, phase: 'waiting', timer: 0, round: 0, paused: false, idle: 0 });
+    Object.assign(this, { code, world, random, practice, seats, solo, options, mission, treasure: options.mode === 'treasure', fill: options.fill === 'none' ? null : options.fill, teams: options.mode === 'teams', players: Array(seats).fill(null), tick: 0, time: 0, phase: 'waiting', timer: 0, round: 0, paused: false, held: false, still: 0, idle: 0 });
     // The number is public and finds the game in the lobby. The code is the secret in an invite link, which opens it without the password.
     this.number = 0; this.password = null; this.film = []; this.nature = null; this.fleet = null; this.quest = null;
     this.clearField();
@@ -72,6 +72,8 @@ export class Room {
   get here() { return this.players.filter(Boolean); }
   /** With only two left, a lost connection stops the clock; in a bigger match the others play on. */
   get duel() { return this.here.length <= 2; }
+  /** Whether one person is playing with nobody else, so that stopping the game bothers no one. */
+  get alone() { return (this.fighting || this.phase === 'practice') && this.here.filter((p) => !p.bot).length === 1; }
   /** Whoever may start a match early: the longest-seated player who is connected. */
   get host() { return this.here.find((p) => p.connected && !p.bot) ?? null; }
   opensWith(password) { return this.password === null || (typeof password === 'string' && password.trim().toLowerCase() === this.password.toLowerCase()); }
@@ -128,9 +130,20 @@ export class Room {
     if (!p) return null;
     p.send = send; p.connected = true; p.away = 0; p.seq = 0;
     send(this.welcome(p));
-    if (this.paused && this.here.every((q) => q.connected)) { this.paused = false; if (this.phase === 'play') { this.resumeTo = this.timer; this.setPhase('countdown', 3); } }
+    this.hold(false);      // the page that opened the menu may be gone; if not, it asks again
+    if (this.paused && this.here.every((q) => q.connected)) { this.paused = false; this.regroup(); }
     this.announce();
     return p;
+  }
+
+  /** Stops everything while someone who plays alone has the menu open. */
+  hold(on) {
+    if (on === this.held || (on && !this.alone)) return;
+    this.held = on; if (!on) this.regroup(); this.announce();
+  }
+  /** After a stop, a round goes on with a short countdown. */
+  regroup() {
+    if (this.phase === 'play') { this.resumeTo = this.timer; this.setPhase('countdown', 3); } else if (this.phase === 'countdown') this.timer = Math.max(this.timer, 3);
   }
 
   drop(p) {
@@ -157,7 +170,7 @@ export class Room {
   get fighting() { return ['countdown', 'play', 'roundEnd'].includes(this.phase); }
 
   toWaiting(p) {
-    this.paused = false; this.round = 0; p.wins = 0; p.rematch = false;
+    this.paused = this.held = false; this.round = 0; p.wins = 0; p.rematch = false;
     this.clearField(); this.outfit(p); this.setPhase('waiting', 0);
   }
 
@@ -236,14 +249,14 @@ export class Room {
   }
 
   endMatch(winner, reason) {
-    this.paused = false; this.result = { winner, reason };
+    this.paused = this.held = false; this.result = { winner, reason };
     this.setPhase('matchEnd', 0);
   }
 
   announce() {
     const seat = (p) => p && { name: p.name, wins: p.wins, connected: p.connected, ready: p.ready, rematch: p.rematch || !!p.bot, bot: p.bot ? 1 : 0, stats: p.stats, afloat: p.hull > 0 };
     for (const p of this.players) this.tell(p, {
-      t: 'room', phase: this.phase, timer: r2(this.timer), round: this.round, paused: this.paused, seats: this.seats, host: this.host?.slot ?? null, players: this.players.map(seat),
+      t: 'room', phase: this.phase, timer: r2(this.timer), round: this.round, paused: this.paused, held: this.held, alone: this.alone, seats: this.seats, host: this.host?.slot ?? null, players: this.players.map(seat),
       opt: this.options, mission: this.mission, guard: this.fleet?.guard ?? null, solo: this.solo ? 1 : 0, last: this.phase === 'roundEnd' ? this.lastRound : null, result: this.phase === 'matchEnd' ? this.result : null,
     });
   }
@@ -266,9 +279,10 @@ export class Room {
         break;
       }
       case 'fire': case 'mine': case 'decoy': case 'ping': case 'mast': case 'scope':
-        if (p.hull > 0 && ['play', 'waiting', 'practice'].includes(this.phase)) this[m.t](p);
+        if (p.hull > 0 && !this.held && ['play', 'waiting', 'practice'].includes(this.phase)) this[m.t](p);
         break;
       case 'lamp': p.lamp = m.on === true; break;
+      case 'hold': this.hold(m.on === true); break;
       case 'listen': point(this, p, m.b); break;
       case 'start':    // the host needn't wait for every seat to fill
         if (this.phase === 'waiting' && (this.fill || (this.here.length > 1 && !this.teams)) && this.host === p && this.here.every((q) => q.ready)) this.startMatch();
@@ -311,7 +325,7 @@ export class Room {
       const dot = ((at.x - s.x) * f[0] + (at.y - s.y) * f[1] + (at.z - s.z) * f[2]) / (dist(at, s) || 1);
       if (dot > best) { best = dot; way = { x: at.x, y: at.y, z: at.z }; }
     }
-    this.torpedoes.push({ id: this.nextId++, owner: p.slot, x: s.x + f[0] * 17, y: s.y + f[1] * 17 - 0.6, z: s.z + f[2] * 17, yaw: s.yaw, pitch: s.pitch, age: 0, way, tick: this.tick, from: { x: s.x, y: s.y, z: s.z }, kick: clamp(s.speed + 5, 12, TORPEDO.speed) });
+    this.torpedoes.push({ id: this.nextId++, owner: p.slot, x: s.x + f[0] * 17, y: s.y + f[1] * 17 - 0.6, z: s.z + f[2] * 17, yaw: s.yaw, pitch: s.pitch, age: 0, way, tick: this.beat, from: { x: s.x, y: s.y, z: s.z }, kick: clamp(s.speed + 5, 12, TORPEDO.speed) });
     p.burst = Math.max(p.burst, 0.55); p.stats.fired++;
     this.tell(p, { t: 'ev', e: 'launch' });
     for (const q of this.targets(p)) if (dist(q.sub, s) < 520) this.tell(q, { t: 'ev', e: 'incoming', b: r2(Math.atan2(s.x - q.sub.x, s.z - q.sub.z)) });
@@ -385,10 +399,11 @@ export class Room {
   // ---- simulation --------------------------------------------------------------
 
   step(dt = DT) {
-    this.tick++; this.time += dt;
+    // The sea's own clock, and that of the film, stand still along with everything in it.
+    this.tick++; if (this.paused || this.held || (this.phase === 'countdown' && this.resumeTo)) this.still++; else this.time += dt;
     for (const p of this.players) if (p && !p.connected && (p.away += dt) > GRACE) { this.leave(p); break; }
     for (const p of this.players) if (p?.connected && !p.ready && (p.wait += dt) > READY) { this.tell(p, { t: 'err', msg: "This page took too long to get the sea ready. Reload it and join again." }); this.leave(p); break; }
-    if (this.paused) {
+    if (this.paused || this.held) {
       if (this.tick % 15 === 0) this.snapshots();
       return;
     }
@@ -451,10 +466,12 @@ export class Room {
     if (this.tick % 2 === 0) this.shoot();
   }
 
+  /** Ticks in which something could move. */
+  get beat() { return this.tick - this.still; }
   /** Keeps the last few seconds of every sub and torpedo, and shows them once a torpedo has sunk someone. */
   shoot() {
     const row = (o) => [r2(o.x), r2(o.y), r2(o.z), r4(o.yaw), r4(o.pitch)];
-    this.film.push([this.tick, this.here.filter((p) => p.hull > 0).map((p) => [p.slot, ...row(p.sub), r2(p.sub.speed)]), this.torpedoes.map((t) => [t.id, ...row(t)])]); if (this.film.length > (MOVIE + 5) * 15) this.film.shift();
+    this.film.push([this.beat, this.here.filter((p) => p.hull > 0).map((p) => [p.slot, ...row(p.sub), r2(p.sub.speed)]), this.torpedoes.map((t) => [t.id, ...row(t)])]); if (this.film.length > (MOVIE + 5) * 15) this.film.shift();
     const k = this.reel; if (!k || this.time < k.at + 1.6) return; this.reel = null; if (!['roundEnd', 'practice'].includes(this.phase)) return;
     this.event({ e: 'replay', id: k.id, slot: k.slot, by: k.by, tick: k.tick, offer: this.phase === 'practice' ? 1 : 0, frames: this.film.filter(([n]) => n > Math.max(k.born, k.tick - MOVIE * 30) && n <= k.tick + 45) });
   }
@@ -535,7 +552,7 @@ export class Room {
       if (!this.world.clear(at, p.sub) && d > 10) continue;
       this.tell(p, { t: 'ev', e: 'hit', b: r2(Math.atan2(at.x - p.sub.x, at.z - p.sub.z)) });
       const by = this.players[owner]; if (by && this.hostile(owner, p)) { this.tell(by, { t: 'ev', e: 'scored' }); struck = true; }
-      if (shot && p.hull <= damage * share && by !== p) this.reel = { id: shot.id, slot: p.slot, by: owner, tick: this.tick, born: shot.tick, at: this.time, long: Math.min(MOVIE, shot.age) + 1.5 };
+      if (shot && p.hull <= damage * share && by !== p) this.reel = { id: shot.id, slot: p.slot, by: owner, tick: this.beat, born: shot.tick, at: this.time, long: Math.min(MOVIE, shot.age) + 1.5 };
       this.hurt(p, damage * share, by, cause);
     }
     const by = this.players[owner]; if (struck && shot && by) { by.stats.struck++; by.stats.longest = Math.max(by.stats.longest, Math.round(dist(shot.from, at))); }
@@ -667,7 +684,7 @@ export class Room {
     if (f) { msg.sh = f.ships.filter((o) => all || this.visible(eye, o, 260) || (up && dist(o, s) < reach * 1.2)).map((o) => [o.id, o.kind === 'destroyer' ? 0 : 1, r2(o.x), r2(o.z), r4(o.yaw), r2(o.speed), o.contactId, f.friendly(p.slot) ? 1 : 0, ...(o.fires.length ? [o.fires] : [])]); msg.dch = f.charges.filter((c) => all || this.visible(eye, c, 220)).map((c) => [c.id, r2(c.x), r2(c.y), r2(c.z)]); if (f.freighters) msg.cv = [f.freighters, f.sunk, f.away]; }
     // Through the periscope: raised masts, and hulls so shallow that they break the surface or leave a wash. Whales blowing look much the same.
     if (up) msg.pv = [...this.foes(p).filter((q) => q.hull > 0 && dist(q.sub, s) < reach && (q.mastUp || q.scopeUp || q.sub.y > -6.5)).map((q) => [q.slot, r2(q.sub.x), r2(q.sub.z), r4(q.sub.yaw), q.mastUp || q.scopeUp ? 1 : 0, q.sub.y > -6.5 ? 1 : 0]), ...this.nature.whales.filter((w) => w.y > -7 && dist(w, s) < reach).map((w) => [10 + w.i, r2(w.x), r2(w.z), r4(w.yaw), 2, 0])];
-    if (!down && !this.paused && !p.bot && this.tick % EVERY === 0 && ['play', 'waiting', 'practice', 'countdown'].includes(this.phase)) Object.assign(msg, listen(this, p));
+    if (!down && !this.paused && !this.held && !p.bot && this.tick % EVERY === 0 && ['play', 'waiting', 'practice', 'countdown'].includes(this.phase)) Object.assign(msg, listen(this, p));
     if (this.quest) Object.assign(msg, this.quest.view(p));
     return msg;
   }

@@ -73,7 +73,8 @@ Rock, ruins and wrecks are solid: they stop submarines and torpedoes, and hide y
 | `L` `M` | Lamp, chart |
 | Mouse, `V` | Drag to look around, wheel to zoom; `V` resets the view |
 | `K` | Watch the last hit again, or stop the replay |
-| `H` `Esc` | Help, menu |
+| `H` | Help |
+| `Esc` | Menu. In a game you play alone, it also pauses everything |
 
 ## Run it on this computer or your home network
 

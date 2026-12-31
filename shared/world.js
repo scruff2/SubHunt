@@ -4,6 +4,7 @@
 import { MAPS } from './maps.js';
 import { buildCity, solidDistance, reach, rise } from './ruins.js';
 import { layShips, roomFor } from './ships.js';
+import { layVillages, VILLAGE } from './village.js';
 import { hash3, noise2, noise3, fbm2, rng } from './noise.js';
 
 export const HALF = 1200;         // world spans -HALF..HALF on x and z
@@ -65,7 +66,7 @@ export class World {
     this.#dropCrumbs();
     this.#findTops();
     this.roof = this.top;                     // like `top`, with the roofs of buildings and the decks of wrecks
-    const built = [...(this.map.city ? buildCity(this) : []), ...(this.map.ships ? layShips(this) : [])]; if (built.length) this.#raise(built);
+    const built = [...(this.map.city ? buildCity(this) : []), ...(this.map.ships ? layShips(this) : []), ...(this.map.villages ? layVillages(this) : [])]; if (built.length) this.#raise(built);
     this.crates = this.#placeCrates();
     this.spawns = this.#findSpawns();
   }
@@ -154,11 +155,13 @@ export class World {
       const y = this.baseHeight(x, z), t = Math.min(tall, -12 - y);
       if (t < 7) continue;
       this.coralHeads.push({ x, y, z, r, tall: t });
+      if (this.map.villages?.some((s) => Math.hypot(s.x - x, s.z - z) < r + VILLAGE)) { this.coralHeads.at(-1).gone = true; continue; }      // it keeps its place, so the rest of the reef is as it was
       this.#edit(x - r - 8, y - 12, z - r - 8, x + r + 8, y + t + 8, z + r + 8, (px, py, pz, f) => {
         const q = Math.hypot((px - x) / r, (py - y) / t, (pz - z) / r);
         return smin(f, (q - 1) * Math.min(r, t) + 1.6 * noise3(px / 9, py / 9, pz / 9, 5), 3);
       });
     }
+    this.coralHeads = this.coralHeads.filter((h) => !h.gone);
   }
 
   #carve(pts, r) {

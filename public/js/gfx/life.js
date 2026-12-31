@@ -5,6 +5,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { rng, noise3 } from '../../shared/noise.js';
 import { underwater } from './water.js';
 import { HALF } from '../../shared/world.js';
+import { VILLAGE, fruitAt, hullAt } from '../../shared/village.js';
 import { SHIPS, skinAt, deckAt, roomFor } from '../../shared/ships.js';
 import { decay } from './ships.js';
 
@@ -182,6 +183,7 @@ export class Life {
     for (let i = 0; i < 240000; i++) {
       const x = (rand() * 2 - 1) * (HALF - 15), z = (rand() * 2 - 1) * (HALF - 15), y = settle(x, world.topAt(x, z), z), reef = world.reefAt(x, z), sand = world.sandAt(x, z), roll = rand();
       if (world.solids && world.sample(x, y + 1.2, z) < 0.8) continue;      // a building stands here
+      const home = Math.min(99, ...(world.villages ?? []).map((v) => Math.hypot(v.x - x, v.z - z))); if (home < VILLAGE && roll < 0.93) continue;      // the villagers keep a tidy garden
       world.normal(x, y, z, n);
       if (reef > 0.4 && n[1] > 0.25) {
         const lush = reef * (0.35 + patch(x, z)); if (rand() > lush * 1.25) continue;
@@ -191,7 +193,7 @@ export class Life {
         const s = { stag: 1.1 + rand() * 1.7, plate: 0.8 + rand() * 1.3, brain: 0.5 + rand() ** 2 * 2.1, tube: 0.9 + rand() * 1.3, fan: 0.8 + rand() * 1.4, grass: 0.9 + rand() * 0.9 }[k];
         put(k, x, y - 0.35 * (k === 'brain' ? s * 0.5 : 0.4), z, s, n, k === 'fan' || k === 'grass' ? 0.2 : 0.75);
       } else if (sand > 0.5) { if (roll < 0.05 && patch(x, z) > 0.55) put('grass', x, y - 0.2, z, 1 + rand(), n, 0.2); }
-      else if (y > -62 && y < -13 && n[1] > 0.72 && !world.ships?.some((s) => Math.hypot(s.x - x, s.z - z) < roomFor(s) + 8) && patch(x + 300, z) > 0.64 && roll < 0.9) {      // too dark for kelp any deeper
+      else if (y > -62 && y < -13 && home > VILLAGE + 9 && n[1] > 0.72 && !world.ships?.some((s) => Math.hypot(s.x - x, s.z - z) < roomFor(s) + 8) && patch(x + 300, z) > 0.64 && roll < 0.9) {      // too dark for kelp any deeper
         const s = 0.8 + rand() * 0.35, fits = KELP.filter((h) => h * s * 1.15 < -y - 1.5).length; put('kelp' + Math.max(0, fits - 1 - (rand() < 0.35 ? 1 : 0)), x, y - 0.2, z, s, n, 0.05);
       }
       else if (roll < 0.06) { const s = 0.7 + rand() ** 3 * 4.6; if (n[1] > (s > 1.2 ? 0.55 : 0.3)) put('rock', x, y - s * (0.25 + 0.4 * (1 - n[1])), z, s, n, 0.5); }      // none on a cliff face
@@ -216,6 +218,14 @@ export class Life {
         const [x, y, z] = [0, 1, 2].map((d) => p.origin[d] + ax[d] * q[0] + ay[d] * q[1] + az[d] * q[2]), out = v && v < 1 ? ax.map((d) => d * side) : ay; if (y > -9 || world.ground(x, y, z) < 0.6 || (!v && world.sample(x + ay[0] * 2, y + ay[1] * 2, z + ay[2] * 2) < 0.9)) continue;
         const k = roll < 0.34 ? 'fan' : roll < 0.52 ? 'tube' : roll < 0.7 ? 'stag' : roll < 0.86 ? 'brain' : 'grass'; put(k, x, y, z, { fan: 0.55, tube: 0.5, stag: 0.6, brain: 0.3, grass: 0.6 }[k] * (0.7 + rand() * 0.9), out, 0.9);
       }
+    }
+    // The villages have their gardens: coral round the pineapple's foot and up its rind, and all over the diner's old hull.
+    for (const v of world.villages ?? []) {
+      const at = (p, [x, y, z]) => [p.x + x * Math.cos(p.yaw) + z * Math.sin(p.yaw), p.y + y, p.z - x * Math.sin(p.yaw) + z * Math.cos(p.yaw)], turned = (p, [x, y, z]) => [x * Math.cos(p.yaw) + z * Math.sin(p.yaw), y, -x * Math.sin(p.yaw) + z * Math.cos(p.yaw)], { cottage: c, diner: d, star: r } = v.pieces, size = { fan: 0.6, tube: 0.55, stag: 0.7, brain: 0.45, grass: 0.8 }, pick = (q) => (q < 0.24 ? 'fan' : q < 0.44 ? 'tube' : q < 0.66 ? 'stag' : q < 0.88 ? 'brain' : 'grass');
+      for (let i = 0; i < 46; i++) { const a = 0.62 + rand() * 5.04, far = 5.6 + rand() * 2.6, [x, , z] = at(c, [Math.sin(a) * far, 0, Math.cos(a) * far]), k = pick(rand()); put(k, x, world.topAt(x, z) < c.y + 1.5 ? world.topAt(x, z) - 0.15 : c.y, z, size[k] * (0.7 + rand() * 0.9), [0, 1, 0], 0.3); }
+      for (let i = 0; i < 26; i++) { const a = 0.8 + rand() * 4.7, y = 0.8 + 6 * rand() ** 1.6, w = fruitAt(y) + 0.1, k = pick(rand()); put(k, ...at(c, [Math.sin(a) * w, y, Math.cos(a) * w]), size[k] * (0.35 + rand() * 0.4), turned(c, [Math.sin(a), 0.25, Math.cos(a)]), 0.9); }
+      for (let i = 0; i < 60; i++) { const side = rand() < 0.5 ? 1 : -1, u = 0.06 + rand() * 0.88, q = 0.12 + rand() * 0.8, [x, y, z] = hullAt(u, q); if (Math.abs(x) < 5.6 && q > 0.6) continue; const k = pick(rand()); put(k, ...at(d, [x, y, side * z]), size[k] * (0.45 + rand() * 0.6), turned(d, [0, q, side * (1.1 - q)]), 0.9); }
+      for (let i = 0; i < 12; i++) { const a = 1.2 + rand() * 3.9, [x, , z] = at(r, [Math.sin(a) * 4.6, 0, Math.cos(a) * 4.4 - 0.7]), k = pick(rand()); put(k, x, world.topAt(x, z) - 0.15, z, size[k] * (0.5 + rand() * 0.7), [0, 1, 0], 0.3); }
     }
     // Glowing polyps light the way through caves.
     for (const t of [...world.tunnels, ...world.chambers.map((c) => ({ pts: [[c.x - 9, c.y, c.z], [c.x + 9, c.y, c.z]], r: c.r, dense: 45 }))]) for (let s = 1; s < t.pts.length; s++) {

@@ -8,6 +8,7 @@
 //   tunnels:  extra passages through solid rock, as points [x, y, z]
 //   ships:    old wrecks (see ships.js); `turn` is the bow's direction in half circles from +z
 //             `only` lays just one piece of a broken ship there, `flip` heels her over to the other side
+//   villages: a cottage, a diner and two sleepy neighbours (see village.js); `turn` is the way they face
 //   city:     ruins (see ruins.js) on level ground within this distance of the middle; `bare` shelves get no supplies
 const ring = (r) => Array.from({ length: 49 }, (_, i) => [Math.sin((i / 24) * Math.PI) * r, Math.cos((i / 24) * Math.PI) * r]);
 
@@ -50,6 +51,7 @@ export const MAPS = [
       { x: -980, z: 230, r: 140, top: -58 },
       { x: 980, z: 110, r: 150, top: -48 },
     ],
+    villages: [{ x: 126, z: 770, turn: -0.95 }, { x: 644, z: -644, turn: -0.25 }, { x: -770, z: -56, turn: 0.48 }],
     ships: [
       { kind: 'freighter', x: 510, z: -130, turn: 0 },
       { kind: 'sailer', x: -370, z: 270, turn: 0.5 },
@@ -106,6 +108,7 @@ export const MAPS = [
       { x: -1000, z: 430, r: 130, top: -70 },
       { x: 1000, z: -430, r: 130, top: -70 },
     ],
+    villages: [{ x: -966, z: 770, turn: 0.71 }, { x: 980, z: -756, turn: -0.29 }, { x: 322, z: 280, turn: 0.27 }],
     ships: [
       { kind: 'freighter', x: 610, z: -350, turn: 0.25 },
       { kind: 'sailer', x: -90, z: 470, turn: 0.375 },
@@ -164,6 +167,7 @@ export const MAPS = [
       { x: 50, z: 860, r: 175, top: -30, cave: { y: -122, r: 16, chamber: 30, angles: [90, 330] } },
       { x: -50, z: -860, r: 175, top: -30, cave: { y: -122, r: 16, chamber: 30, angles: [270, 150] } },
     ],
+    villages: [{ x: 910, z: -882, turn: -0.25 }, { x: -966, z: -490, turn: 0.35 }, { x: -42, z: 504, turn: 0.97 }],
     ships: [
       { kind: 'freighter', x: 930, z: 450, turn: 0.375 },
       { kind: 'sailer', x: 410, z: -950, turn: 0.625 },
@@ -206,6 +210,7 @@ export const MAPS = [
       { x: 730, z: 790, r: 180, top: -36, cave: { y: -100, r: 15, chamber: 28, angles: [30, 220] } },
       { x: -960, z: 520, r: 150, top: -60 },
     ],
+    villages: [{ x: -168, z: 910, turn: 0.94 }, { x: 224, z: -924, turn: -0.08 }, { x: 966, z: 56, turn: -0.52 }],
     ships: [
       { kind: 'freighter', x: 630, z: -730, turn: 0.625 },
       { kind: 'sailer', x: 70, z: 470, turn: 0.5 },

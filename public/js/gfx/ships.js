@@ -16,7 +16,7 @@ export function decay(kind, x, y, z) {
 }
 
 /** Gathers coloured shapes into one geometry. */
-class Pile {
+export class Pile {
   constructor() { this.all = []; }
   add(g, color, wear = 0) {
     for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'paint'].includes(k)) g.deleteAttribute(k);

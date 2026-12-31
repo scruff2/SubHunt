@@ -52,7 +52,9 @@ to sail between the halves, wooden sailing ships and small trawlers.
 | Cathedral Seamounts | Thirteen hollow mountains, every one with a way through |
 | Atlantis | A drowned city ringed by canals, with a temple and a pyramid to sail through |
 
-Rock, ruins and wrecks are solid: they stop submarines and torpedoes, and hide you from sonar. The chart (`M`) shows them all.
+Each also hides three little villages: a cottage in a giant pineapple, a crab diner under an upturned boat, a smiling sponge and a sleeping starfish.
+
+Rock, ruins, wrecks and villages are solid: they stop submarines and torpedoes, and hide you from sonar. The chart (`M`) shows them all.
 
 <img src="docs/images/chart.jpg" width="440" alt="The chart of Atlantis: ring canals round the temple, sandbars in gold, caves as dashed lines, supplies in green, currents as arrows and the ten shipwrecks in brown">
 
@@ -91,7 +93,7 @@ Open the address it prints. Others on your network can join at the network addre
 
 | Folder | What it does |
 | --- | --- |
-| `shared/` | The sea floor (`world.js`, `maps.js`), ruins (`ruins.js`), shipwrecks (`ships.js`) and submarine motion (`sim.js`). `options.js` lists the game options and missions. Server and browser run the same code. |
+| `shared/` | The sea floor (`world.js`, `maps.js`), ruins (`ruins.js`), shipwrecks (`ships.js`), villages (`village.js`) and submarine motion (`sim.js`). `options.js` lists the game options and missions. Server and browser run the same code. |
 | `server/` | `room.js` runs a match: weapons, sonar, rounds. `captain.js` is the computer captain, `fleet.js` the ships, `listen.js` what the listening station hears, `nature.js` the whales and fish, `quests.js` treasure and missions. `index.js` serves the page and connects players. |
 | `public/js/gfx/` | Rendering with Three.js. All textures and models are generated in code. |
 | `public/js/` | Controls and prediction (`game.js`), instruments (`hud.js`), the listening station (`station.js`, `plot.js`), sound (`audio.js`), menus (`main.js`). |
@@ -101,7 +103,7 @@ The server decides everything. While you are still fighting, it only sends you w
 browser can't reveal a hidden enemy. Someone already sunk in a match of 3 or 4 is sent everything, so they can watch.
 
 **Tuning:** how the submarine handles is in `HANDLING` (`shared/sim.js`); weapon and round settings are in `RULES` (`shared/sim.js`) and at the top of `server/room.js`.
-Battlegrounds are lists of shelves, trenches, mountains, caves, sandbars and wrecks in `shared/maps.js`. The buildings of Atlantis are in `shared/ruins.js`, the lines of the wrecks in `shared/ships.js`.
+Battlegrounds are lists of shelves, trenches, mountains, caves, sandbars and wrecks in `shared/maps.js`. The buildings of Atlantis are in `shared/ruins.js`, the lines of the wrecks in `shared/ships.js`, the villages in `shared/village.js`.
 
 The sonar operator's voice is recorded with a free speech model; see [VOICE.md](VOICE.md).
 

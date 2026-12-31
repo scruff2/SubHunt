@@ -10,6 +10,7 @@ import { terrainMaterial, buildTerrain, cullTerrain } from './terrain.js';
 import { SubModel, TEAM } from './sub.js';
 import { Life } from './life.js';
 import { Ruins } from './ruins.js';
+import { Villages } from './village.js';
 import { Ships } from './ships.js';
 import { Effects, LIGHTS } from './effects.js';
 import { Pipeline } from './pipeline.js';
@@ -75,7 +76,7 @@ export class Ocean {
     this.camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.6, 1100);
     this.scene = new THREE.Scene(); this.effects = new Effects(); this.pipeline = new Pipeline(this.renderer, this.effects);
     this.tex = makeTextures(this.renderer); U.uCaustic.value = this.tex.caustic;
-    this.ground = terrainMaterial(this.tex); this.life = new Life(this.tex, makeCutouts(rng(12))); this.ruins = new Ruins(this.tex); this.ships = new Ships(this.tex);
+    this.ground = terrainMaterial(this.tex); this.life = new Life(this.tex, makeCutouts(rng(12))); this.ruins = new Ruins(this.tex); this.ships = new Ships(this.tex); this.villages = new Villages(this.tex);
     const sun = (this.sun = new THREE.DirectionalLight(new THREE.Color(1, 0.96, 0.87), 11));
     this.scene.add(sun, new THREE.AmbientLight(0xffffff, 1), (this.surface = surfaceMesh()));
     this.spots = [0, 1].map(() => { const l = new THREE.SpotLight(0xdcefff, 0, 0, 0.42, 0.65, 2); this.scene.add(l, l.target); return l; });
@@ -92,7 +93,7 @@ export class Ocean {
   async load(map, progress) {
     if (this.world?.index === map) return this.world;
     const world = new World(map); this.land?.traverse((o) => o.geometry?.dispose()); this.land?.removeFromParent(); this.clearProps();
-    this.land = await buildTerrain(world, this.ground, progress); this.scene.add(this.land, this.life.populate(world)); for (const g of [this.ruins.build(world), this.ships.build(world)]) if (g) this.scene.add(g);
+    this.land = await buildTerrain(world, this.ground, progress); this.scene.add(this.land, this.life.populate(world)); for (const g of [this.ruins.build(world), this.ships.build(world), this.villages.build(world)]) if (g) this.scene.add(g);
     this.world = world; this.crates = world.crates.map((c, i) => this.prop('crate' + i, 'crate', c.x, c.y, c.z));
     this.renderer.compile(this.scene, this.camera); return world;
   }
@@ -171,10 +172,11 @@ export class Ocean {
     this.time += dt; U.uTime.value = this.time; const cam = this.camera.position;
     for (const p of U.uPing.value) if (p.w >= 0) { p.w += 190 * dt; if (p.w > 720) p.w = -1; }
     let near = null, best = 130; for (const c of [...(this.crates ?? []), ...(this.relics ?? [])]) if (c.visible) { const relic = this.relics?.includes(c); if (!relic) c.rotation.y = this.time * 0.35; const d = c.position.distanceTo(cam); if (d < best) { best = d; near = c; } }
-    const glow = this.flashes[3], relic = this.relics?.includes(near); glow.power = !near ? 0 : relic ? 26 / MAST_LOOK.eye : 420; if (near) { glow.l.position.copy(near.position); glow.l.position.y += relic ? 5.5 : 4; glow.l.color.set(1, relic ? 0.8 : 0.95, relic ? 0.42 : 0.7); }      // a crate has its own lamp; gold only glimmers
+    const home = this.villages.near(cam); if (home && (home.wait -= dt) < 0) { const [x, z, y] = home.snore; home.wait = home.wait < -1 ? 0 : home.left-- > 0 ? 0.13 : ((home.left = 4), 3.2); this.effects.bubbles(x, y, z, 2, 0.25, 0.5, 0.3); }
+    const glow = this.flashes[3], relic = this.relics?.includes(near); glow.power = !near ? 0 : relic ? 26 / MAST_LOOK.eye : 420; if (!near && home) { glow.power = 90; glow.l.position.copy(home.lamp); glow.l.color.set(1, 0.7, 0.42); } if (near) { glow.l.position.copy(near.position); glow.l.position.y += relic ? 5.5 : 4; glow.l.color.set(1, relic ? 0.8 : 0.95, relic ? 0.42 : 0.7); }      // a crate has its own lamp; gold only glimmers
     this.flashes.forEach((f, i) => { if (i < 3) f.power = f.power < 1 ? 0 : f.power * Math.exp(-f.fade * dt); f.l.intensity = f.power; const p = f.l.position; LIGHTS.uFlash.value[i].set(p.x, p.y, p.z, f.power * 0.6); LIGHTS.uFlashCol.value[i].set(f.l.color.r, f.l.color.g, f.l.color.b); });
     if (this.shake > 0.01) { const s = this.shake, t = this.time * 38; cam.x += Math.sin(t) * s * 0.5; cam.y += Math.sin(t * 1.31 + 1) * s * 0.5; this.camera.rotateZ(Math.sin(t * 0.83) * s * 0.012); this.shake *= Math.exp(-3.4 * dt); }
-    this.surface.position.set(cam.x, 0, cam.z); cullTerrain(this.land, cam); this.ruins.cull(cam); this.ships.cull(cam); this.life.cull(cam, { low: 0.65, medium: 0.85, high: 1 }[this.pipeline.name]); this.effects.update(dt);
+    this.surface.position.set(cam.x, 0, cam.z); cullTerrain(this.land, cam); this.ruins.cull(cam); this.ships.cull(cam); this.villages.cull(cam); this.life.cull(cam, { low: 0.65, medium: 0.85, high: 1 }[this.pipeline.name]); this.effects.update(dt);
     // The eye adapts: open the exposure in the deep and in caves.
     this.life.update(dt);
     const sky = this.world ? this.world.skyAt(cam.x, cam.y, cam.z) : 1; this.sky += (sky - this.sky) * Math.min(1, dt * 1.2);

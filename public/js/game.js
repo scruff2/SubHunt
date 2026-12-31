@@ -162,7 +162,7 @@ export class Game {
     // A leak trails bubbles.
     if (me?.fx?.[0] > 0 && Math.random() < dt * 22) O.effects.bubbles(s.x + (Math.random() - 0.5) * 3, s.y + 1, s.z + (Math.random() - 0.5) * 3, 5, 1.5, 2.5, 0.5);
     this.camera(dt, eye);
-    if (this.scoped) { if (!this.wasScoped) { this.tube.yaw = s.yaw; this.tube.tilt = 0; } O.scope = { x: s.x, z: s.z, yaw: this.tube.yaw, tilt: this.tube.tilt, power: this.tube.power, ships: this.ships, masts: me.pv, sinking: this.hulks.filter((h) => h.y > -26) }; } this.wasScoped = this.scoped;
+    if (this.scoped) { if (!this.wasScoped) { this.tube.yaw = s.yaw; this.tube.tilt = 0; } else this.tube.yaw = wrapAngle(this.tube.yaw + s.yaw - this.tubeOn); /* it stands in the hull, and turns with her */ this.tubeOn = s.yaw; O.scope = { x: s.x, z: s.z, yaw: this.tube.yaw, tilt: this.tube.tilt, power: this.tube.power, ships: this.ships, masts: me.pv, sinking: this.hulks.filter((h) => h.y > -26) }; } this.wasScoped = this.scoped;
   }
   /** Our lamp, which stutters while the electrics are damaged. */
   flicker(me) { return me?.fx?.[2] > 0 ? (Math.sin(this.ocean.time * 31) + Math.sin(this.ocean.time * 13.7) > 0.4 ? 0.9 : 0.12) : 1; }

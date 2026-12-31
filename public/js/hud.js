@@ -80,6 +80,8 @@ export class Hud {
     g.strokeStyle = g.fillStyle = text; g.lineWidth = 1.5; g.shadowColor = 'rgba(0,10,16,.9)'; g.shadowBlur = 4; g.beginPath(); g.moveTo(C, S * 0.33); g.lineTo(C, S * 0.66); g.moveTo(S * 0.06, C); g.lineTo(S * 0.94, C); for (let i = -8; i <= 8; i++) if (i) { const d = i * S * 0.05, l = i % 2 ? 7 : 13; g.moveTo(C + d, C - l); g.lineTo(C + d, C + l); if (Math.abs(i) < 4) { g.moveTo(C - l, C + d); g.lineTo(C + l, C + d); } } g.stroke();
     g.font = `600 ${Math.max(15, S * 0.022)}px ${FACE}`; g.textAlign = 'center'; const step = t.power > 4 ? 1 : t.power > 2 ? 2 : 5;
     for (let d = Math.ceil((head - 18) / step) * step; d <= head + 18; d += step) { const x = C + (d - head) * px; if (Math.abs(x - C) > S * 0.22) continue; g.fillRect(x - 0.75, S * 0.675, 1.5, d % (step * 2) ? 7 : 12); if (d % (step * 2) === 0) g.fillText(String(((d % 360) + 360) % 360).padStart(3, '0'), x, S * 0.72); }
+    // Where our own bow points, or which way to turn the periscope to find it.
+    const bow = (deg(game.shown.yaw) - head + 540) % 360 - 180, out = Math.abs(bow * px) > S * 0.22, bx = C + (out ? Math.sign(bow) * S * 0.235 : bow * px), by = S * 0.655; g.fillStyle = '#eda83a'; g.beginPath(); if (out) { const k = Math.sign(bow); g.moveTo(bx + k * 11, by); g.lineTo(bx - k * 3, by - 8); g.lineTo(bx - k * 3, by + 8); } else { g.moveTo(bx, by + 10); g.lineTo(bx - 8, by - 4); g.lineTo(bx + 8, by - 4); } g.fill(); g.fillText('Bow', bx, by - 12); g.fillStyle = text;
     g.textAlign = 'left'; g.fillText(`${t.power.toFixed(1)}×`, C - S * 0.31, S * 0.72); g.shadowBlur = 0;
     $('#wash').style.opacity = 0.8 * (game.ocean.above?.wash ?? 0);
   }

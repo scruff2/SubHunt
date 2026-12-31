@@ -103,3 +103,10 @@ test('a ship that is hit is shown burning, and takes about a minute to go down',
   assert.ok(at[20] > -4, `${at[20]} m after 20 s`); assert.ok(at[40] > -14, `${at[40]} m after 40 s`); assert.ok(at[60] < -26, `${at[60]} m after a minute`); assert.equal(h.y, h.floor); assert.ok(booms.length >= 5 && booms.every((b) => b.y < 0)); assert.ok(h.fires.length > 2, 'the fire spreads');
   game.slot = 1; game.look = null; game.onShipSunk({ ...e, id: 5 }); assert.equal(game.lookout, null, 'someone else sank her');
 });
+
+test('the periscope turns with the submarine, and stays where it is dragged', () => {
+  const world = new World(0), nothing = () => {}, ocean = new Proxy({ world, camera: { position: { set: nothing } } }, { get: (o, k) => (k in o ? o[k] : nothing) }), game = new Game(ocean, { send: nothing }, 0);
+  const log = [], room = new Room('TUBE', world, rng(3), false, 2); room.join('A', (m) => log.push(m)); room.join('B', nothing); room.step(); room.step(); game.camera = nothing; game.onSnapshot({ ...log.findLast((m) => m.t === 's'), pv: [] }); assert.ok(game.scoped);
+  const look = (yaw) => { for (const o of [game.sub, game.prev, game.shown]) o.yaw = yaw; game.update(0); return ocean.scope.yaw; }; const near = (a, b) => assert.ok(Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b))) < 1e-6, `${a}, not ${b}`);
+  near(look(3), 3); near(look(3.3), 3.3); game.drag(-200, 0); const off = game.tube.yaw - 3.3; assert.ok(Math.abs(off) > 0.1); near(look(3.9), 3.9 + off); near(look(-2.2), -2.2 + off);
+});
